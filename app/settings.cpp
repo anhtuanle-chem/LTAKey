@@ -81,6 +81,11 @@ const Field kFields[] = {
     {L"GameMode", &Settings::gameMode, 1},
     {L"ColorV", &Settings::colorV, 0xFFFFFF},
     {L"ColorE", &Settings::colorE, 0xFFFFFF},
+    {L"InkV", &Settings::inkV, 0xFFFFFF},
+    {L"InkE", &Settings::inkE, 0xFFFFFF},
+    {L"ThemeMode", &Settings::themeMode, 2},
+    {L"AccentCustom", &Settings::accentCustom, 1},
+    {L"AccentColor", &Settings::accentColor, 0xFFFFFF},
     {L"ToolFrom", &Settings::toolFrom, kCharsetCount - 1},
     {L"ToolTo", &Settings::toolTo, kCharsetCount - 1},
 };
@@ -109,6 +114,11 @@ std::wstring dataPath(const wchar_t* name) {
     return p + name;
 }
 
+int inkFor(int color) {
+    const COLORREF c = static_cast<COLORREF>(color);
+    return (GetRValue(c) * 3 + GetGValue(c) * 6 + GetBValue(c)) / 10 > 160 ? 0 : 0xFFFFFF;
+}
+
 Settings loadSettings() {
     const std::wstring file = dataPath(L"settings.ini");
     Settings s;
@@ -116,6 +126,9 @@ Settings loadSettings() {
         int v = static_cast<int>(GetPrivateProfileIntW(kSection, f.key, s.*f.member, file.c_str()));
         if (v >= 0 && v <= f.max) s.*f.member = v;
     }
+    // Bản cũ tự chọn màu chữ theo màu nền
+    if (static_cast<int>(GetPrivateProfileIntW(kSection, L"InkV", -1, file.c_str())) < 0) s.inkV = inkFor(s.colorV);
+    if (static_cast<int>(GetPrivateProfileIntW(kSection, L"InkE", -1, file.c_str())) < 0) s.inkE = inkFor(s.colorE);
     return s;
 }
 

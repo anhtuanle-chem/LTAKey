@@ -14,6 +14,7 @@
 #include "convert_window.h"
 #include "ime_control.h"
 #include "inline_text.h"
+#include "macro_window.h"
 #include "output.h"
 #include "settings.h"
 #include "settings_window.h"
@@ -260,7 +261,8 @@ void updateTray() {
     if (charset) tip += std::wstring(L", ") + kCharsets[charset];
     const Hotkey& hotkey = kHotkeys[g_settings.hotkey];
     if (hotkey.modifiers) tip += std::wstring(L" (") + hotkey.name + L")";
-    g_tray.update(vi, static_cast<COLORREF>(vi ? g_settings.colorV : g_settings.colorE), tip);
+    g_tray.update(vi, static_cast<COLORREF>(vi ? g_settings.colorV : g_settings.colorE),
+                  static_cast<COLORREF>(vi ? g_settings.inkV : g_settings.inkE), tip);
 }
 
 void notify(const std::wstring& text) {
@@ -357,7 +359,7 @@ void setVietnamese(bool on) {
     updateTray();
     if (g_settings.popup)
         showModePopup(g_instance, on, static_cast<COLORREF>(on ? g_settings.colorV : g_settings.colorE),
-                      g_settings.popupPosition);
+                      static_cast<COLORREF>(on ? g_settings.inkV : g_settings.inkE), g_settings.popupPosition);
     if (g_settings.sound) MessageBeep(on ? MB_ICONASTERISK : MB_OK);
 }
 
@@ -415,32 +417,18 @@ std::wstring badLineError(int line) {
     return T(L"Dòng số ", L"Line ") + std::to_wstring(line) + T(L" chưa đúng định dạng.", L" is not valid.");
 }
 
-int badMacroLine(const std::wstring& text) {
-    std::wistringstream in(text);
-    std::wstring s;
-    for (int line = 1; std::getline(in, s); ++line) {
-        if (s.find_first_not_of(L" \t\r") == std::wstring::npos || s.rfind(L"<<", 0) == 0) continue;
-        size_t sep = s.find(L"||");
-        if (sep == std::wstring::npos || sep == 0 || s.substr(0, sep).find(L' ') != std::wstring::npos) return line;
-    }
-    return 0;
+void editMacros() {
+    showMacroWindow(g_instance, readText(dataPath(L"macro.txt")), [](const std::wstring& text) -> std::wstring {
+        if (!writeText(dataPath(L"macro.txt"), text)) return writeError();
+        loadMacros();
+        publishTables();
+        return {};
+    });
 }
 
-void editMacros() {
-    showTextEditor(g_instance, T(L"Bảng gõ tắt", L"Macro table"),
-                   T(L"Mỗi dòng một mục: từ_tắt||nội_dung. Từ tắt không có dấu cách.\n"
-                     L"Gõ từ tắt rồi bấm dấu cách, Enter hoặc Tab để thay.\n"
-                     L"Nên tắt tiếng Việt khi nhập từ tắt.",
-                     L"One per line: shortcut||content. No spaces in the shortcut.\n"
-                     L"Type the shortcut, then Space, Enter or Tab."),
-                   readText(dataPath(L"macro.txt")), [](const std::wstring& text, int& bad) -> std::wstring {
-                       bad = badMacroLine(text);
-                       if (bad) return badLineError(bad);
-                       if (!writeText(dataPath(L"macro.txt"), text)) return writeError();
-                       loadMacros();
-                       publishTables();
-                       return {};
-                   });
+void applyTheme() {
+    setThemeChoice(g_settings.themeMode, g_settings.accentCustom ? static_cast<COLORREF>(g_settings.accentColor) : CLR_INVALID);
+    Dialog::rethemeAll();
 }
 
 void editAppsText() {
@@ -676,6 +664,7 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
     g_settings = s;
     g_settings.toolFrom = from;
     g_settings.toolTo = to;
+    applyTheme();
     setEnglishUi(g_settings.englishUi);
     std::wstring imeError = applyMechanism();
     updateGameTimer();
@@ -883,7 +872,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
         if (relaunchElevated(args)) return 0;
         mutex = CreateMutexW(nullptr, TRUE, mutexName);
     }
-    reloadTheme();
+    applyTheme();
     setEnglishUi(g_settings.englishUi);
     g_vietnamese = g_settings.startVietnamese;
     g_rules = AppRules::parse(readText(dataPath(L"apps.txt")));

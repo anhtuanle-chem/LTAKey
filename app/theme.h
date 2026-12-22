@@ -9,6 +9,9 @@ struct Theme {
 };
 
 const Theme& theme();
+// mode: 0 theo Windows, 1 sáng, 2 tối. accent: CLR_INVALID là màu nhấn của Windows
+void setThemeChoice(int mode, COLORREF accent);
+COLORREF systemAccent();             // màu nhấn của Windows trên nền đang dùng
 void reloadTheme();                  // đọc lại khi Windows đổi nền hoặc màu nhấn
 void themeWindow(HWND hwnd);         // thanh tiêu đề
 void themeControl(HWND control);     // thanh cuộn, danh sách, ô nhập

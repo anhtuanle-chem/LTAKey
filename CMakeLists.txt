@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(LTAKey VERSION 1.1.0 LANGUAGES CXX)
+project(LTAKey VERSION 1.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,7 +49,7 @@ if(WIN32)
   target_link_libraries(ime_tests PRIVATE user32 advapi32 ole32 uuid)
 
   add_executable(LTAKey WIN32 app/main.cpp app/settings.cpp app/settings_window.cpp
-                 app/app_rules.cpp app/theme.cpp app/ui.cpp app/output.cpp app/tray.cpp app/convert_window.cpp app/ime_control.cpp
+                 app/app_rules.cpp app/theme.cpp app/ui.cpp app/macro_window.cpp app/output.cpp app/tray.cpp app/convert_window.cpp app/ime_control.cpp
                  app/apps_window.cpp app/spell_window.cpp
                  app/LTAKey.manifest app/LTAKey.rc)
   set_source_files_properties(app/LTAKey.rc PROPERTIES

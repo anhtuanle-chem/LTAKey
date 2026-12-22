@@ -15,6 +15,18 @@ namespace {
 
 Theme g_theme;
 bool g_loaded = false;
+int g_mode = 0;
+COLORREF g_accent = CLR_INVALID;
+
+int lightness(COLORREF c) { return (GetRValue(c) * 3 + GetGValue(c) * 6 + GetBValue(c)) / 10; }
+
+// Màu tự chọn phải đủ khác nền thì công tắc và nút mới thấy rõ
+COLORREF readable(COLORREF c, bool dark) {
+    const int target = dark ? 255 : 0;
+    auto step = [&](int v) { return v + (target - v) / 10 + (target > v ? 1 : target < v ? -1 : 0); };
+    while (dark ? lightness(c) < 110 : lightness(c) > 165) c = RGB(step(GetRValue(c)), step(GetGValue(c)), step(GetBValue(c)));
+    return c;
+}
 
 DWORD readDword(const wchar_t* key, const wchar_t* name, DWORD fallback) {
     DWORD v = fallback, size = sizeof(v);
@@ -63,12 +75,21 @@ const Theme& theme() {
     return g_theme;
 }
 
+void setThemeChoice(int mode, COLORREF accent) {
+    g_mode = mode;
+    g_accent = accent;
+    reloadTheme();
+}
+
+COLORREF systemAccent() { return accentColor(theme().dark); }
+
 void reloadTheme() {
     g_loaded = true;
     Theme t;
     HIGHCONTRASTW hc{sizeof(hc)};
     t.contrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
-    t.dark = !t.contrast && !readDword(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", 1);
+    t.dark = !t.contrast && (g_mode ? g_mode == 2
+        : !readDword(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", 1));
     if (t.contrast) {
         t.back = t.card = t.control = t.controlHot = t.controlDown = GetSysColor(COLOR_WINDOW);
         t.border = t.line = t.text = t.dim = t.controlBorder = t.strong = GetSysColor(COLOR_WINDOWTEXT);
@@ -87,6 +108,10 @@ void reloadTheme() {
         t.control = RGB(0xFF, 0xFF, 0xFF); t.controlHot = RGB(0xF6, 0xF6, 0xF6); t.controlDown = RGB(0xF0, 0xF0, 0xF0);
         t.controlBorder = RGB(0xD2, 0xD2, 0xD2); t.strong = RGB(0x86, 0x86, 0x86);
         t.accent = accentColor(false); t.onAccent = RGB(0xFF, 0xFF, 0xFF);
+    }
+    if (g_accent != CLR_INVALID && !t.contrast) {
+        t.accent = readable(g_accent, t.dark);
+        t.onAccent = lightness(t.accent) > 140 ? RGB(0, 0, 0) : RGB(0xFF, 0xFF, 0xFF);
     }
     g_theme = t;
     preferDark(t.dark);

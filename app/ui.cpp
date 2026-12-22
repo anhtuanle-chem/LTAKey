@@ -15,9 +15,12 @@ bool g_english = false;
 std::vector<Dialog*> g_dialogs;
 constexpr wchar_t kClass[] = L"LTAKeyDialog";
 
-// Kiểu vẽ của nút, để trong GWLP_USERDATA. Phần cao là mã biểu tượng của mục điều hướng.
-enum Look { kPlainButton, kAccentButton, kSwitch, kNav };
-void setLook(HWND button, Look look, wchar_t icon = 0) { SetWindowLongPtrW(button, GWLP_USERDATA, look | (icon << 8)); }
+// Kiểu vẽ của nút, để trong GWLP_USERDATA. Phần cao là extra.
+enum Look { kPlainButton, kAccentButton, kSwitch, kNav, kSegment, kSwatch };
+// extra: mã biểu tượng của mục điều hướng, hoặc màu của ô màu
+void setLook(HWND button, Look look, DWORD extra = 0) {
+    SetWindowLongPtrW(button, GWLP_USERDATA, look | (static_cast<LONG_PTR>(extra) << 8));
+}
 
 bool isClass(HWND h, const wchar_t* name) {
     wchar_t cls[32] = L"";
@@ -82,7 +85,7 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    static const HICON icon = makeLetterIcon(L'L', RGB(0xC8, 0x28, 0x3C), 32);
+    static const HICON icon = makeLetterIcon(L'L', RGB(0xC8, 0x28, 0x3C), RGB(255, 255, 255), 32);
     wc.hIcon = icon;
     wc.lpszClassName = kClass;
     RegisterClassW(&wc);   // lần gọi sau thất bại vô hại vì lớp đã có
@@ -128,6 +131,10 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
 void Dialog::front() {
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
     SetForegroundWindow(hwnd_);
+}
+
+void Dialog::rethemeAll() {
+    for (Dialog* d : g_dialogs) d->retheme();
 }
 
 bool Dialog::handleMessage(MSG* msg) {
@@ -188,6 +195,20 @@ HWND Dialog::toggle(const wchar_t* text, int id, int x, int y, int w, int h) {
     HWND c = add(L"BUTTON", text, WS_TABSTOP | BS_AUTOCHECKBOX, id, x, y, w, h);
     setLook(c, kSwitch);
     return c;
+}
+HWND Dialog::segment(const wchar_t* text, int id, int x, int y, int w, int h, bool first) {
+    HWND c = add(L"BUTTON", text, BS_AUTORADIOBUTTON | (first ? WS_GROUP : 0), id, x, y, w, h);
+    setLook(c, kSegment);
+    return c;
+}
+HWND Dialog::swatch(const wchar_t* text, int id, int x, int y, int w, int h, COLORREF color, bool radio, bool first) {
+    HWND c = add(L"BUTTON", text, radio ? BS_AUTORADIOBUTTON | (first ? WS_GROUP : 0) : WS_TABSTOP | BS_PUSHBUTTON, id, x, y, w, h);
+    setLook(c, kSwatch, color);
+    return c;
+}
+void Dialog::setSwatch(int id, COLORREF color) {
+    setLook(item(id), kSwatch, color);
+    InvalidateRect(item(id), nullptr, FALSE);
 }
 HWND Dialog::navItem(const wchar_t* text, wchar_t icon, int id, int x, int y, int w) {
     HWND c = add(L"BUTTON", text, BS_AUTORADIOBUTTON, id, x, y, w, 34);
@@ -263,6 +284,18 @@ void Dialog::drawButton(const NMCUSTOMDRAW& d) {
         const COLORREF dot = on ? t.onAccent : enabled ? t.dim : t.disabled;
         canvas.round({x, y + gap, x + knob, y + gap + knob}, knob / 2.0f, dot, dot);
         canvas.text(caption.c_str(), {0, 0, track.left - px(8), r.bottom}, font_, ink, left);
+    } else if (look == kSegment) {
+        const COLORREF fill = on ? accent : down ? t.controlDown : hot ? mix(back, t.text, 6) : back;
+        canvas.round(r, corner, fill, fill);
+        canvas.text(caption.c_str(), r, font_, on ? t.onAccent : ink, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+    } else if (look == kSwatch) {
+        const COLORREF color = static_cast<COLORREF>(data >> 8 & 0xFFFFFF);
+        if (on) canvas.round(r, static_cast<float>(px(6)), back, t.text, static_cast<float>(px(2)));
+        const RECT inner = type == BS_AUTORADIOBUTTON ? inset(r, px(4), px(4)) : inset(r, 1, 1);
+        canvas.round(inner, corner, color, hot ? t.text : t.controlBorder);
+        if (type == BS_AUTORADIOBUTTON && !caption.empty() && caption.back() == L'.')   // bấm vào sẽ mở bảng chọn màu
+            canvas.text(L"+", inner, bold_, (GetRValue(color) * 3 + GetGValue(color) * 6 + GetBValue(color)) / 10 > 160 ? RGB(0, 0, 0) : RGB(255, 255, 255),
+                        DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
     } else if (look == kNav) {
         const COLORREF fill = on ? mix(back, t.text, hot ? 7 : 5) : down ? mix(back, t.text, 3) : hot ? mix(back, t.text, 4) : back;
         canvas.round(r, corner, fill, fill);
@@ -331,17 +364,23 @@ void Dialog::drawCombo(HWND combo, HDC dc) const {
     DeleteObject(chevron);
 }
 
+void Dialog::drawChosen(Canvas& canvas, const RECT& r) const {
+    const Theme& t = theme();
+    const COLORREF fill = t.dark ? RGB(0x4A, 0x4A, 0x4A) : RGB(0xEB, 0xEB, 0xEB);
+    canvas.round(inset(r, px(3), px(1)), static_cast<float>(px(4)), fill, fill);
+    const int middle = (r.top + r.bottom) / 2;
+    canvas.round({r.left + px(3), middle - px(7), r.left + px(6), middle + px(7)}, px(3) / 2.0f, t.accent, t.accent);
+}
+
 // Một dòng trong danh sách xổ xuống
 void Dialog::drawItem(const DRAWITEMSTRUCT& d) const {
     if (d.itemID == static_cast<UINT>(-1)) return;
+    if (d.CtlType == ODT_LISTBOX) return drawRow(d);
     const Theme& t = theme();
     const bool chosen = (d.itemState & ODS_SELECTED) != 0, field = (d.itemState & ODS_COMBOBOXEDIT) != 0;
     Canvas canvas(d.hDC, d.rcItem, t.contrast && chosen ? t.accent : t.control);
     if (chosen && !t.contrast) {
-        const COLORREF fill = t.dark ? RGB(0x4A, 0x4A, 0x4A) : RGB(0xEB, 0xEB, 0xEB);
-        canvas.round(inset(d.rcItem, px(3), px(1)), static_cast<float>(px(4)), fill, fill);
-        const int middle = (d.rcItem.top + d.rcItem.bottom) / 2;
-        canvas.round({d.rcItem.left + px(3), middle - px(7), d.rcItem.left + px(6), middle + px(7)}, px(3) / 2.0f, t.accent, t.accent);
+        drawChosen(canvas, d.rcItem);
     }
     std::wstring s(SendMessageW(d.hwndItem, CB_GETLBTEXTLEN, d.itemID, 0) + 1, L'\0');
     SendMessageW(d.hwndItem, CB_GETLBTEXT, d.itemID, reinterpret_cast<LPARAM>(s.data()));
@@ -405,7 +444,7 @@ void Dialog::retheme() {
             ListView_SetTextBkColor(c, t.control);
             ListView_SetTextColor(c, t.text);
             SetWindowSubclass(c, listProc, 1, 0);
-        } else if (isClass(c, L"EDIT")) {
+        } else if (isClass(c, L"EDIT") || isClass(c, L"LISTBOX")) {
             themeControl(c);
         } else if (isClass(c, L"COMBOBOX")) {
             COMBOBOXINFO info{sizeof(info)};
@@ -446,6 +485,9 @@ LRESULT CALLBACK Dialog::proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         case WM_PRINTCLIENT:
             self->paint(reinterpret_cast<HDC>(wParam));
             return 0;
+        case WM_VKEYTOITEM:
+            self->listKey(LOWORD(wParam));
+            return -1;   // vẫn để danh sách xử lý phím
         case WM_DRAWITEM:
             self->drawItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
             return TRUE;

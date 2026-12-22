@@ -14,18 +14,23 @@ bool getClipboardText(HWND owner, std::wstring& text);
 bool setClipboardText(HWND owner, const std::wstring& text, bool hideFromHistory = false);
 
 // Cửa sổ kiểu hộp thoại, không chặn các cửa sổ khác. Tự huỷ (delete) khi đóng.
+class Canvas;
+
 class Dialog {
 public:
     virtual ~Dialog();
     HWND hwnd() const { return hwnd_; }
     void open(HINSTANCE instance, const wchar_t* title, int width, int height);   // kích thước 96 DPI
     void front();
+    static void rethemeAll();              // sau khi đổi nền hoặc màu nhấn
     static bool handleMessage(MSG* msg);   // gọi trong vòng lặp message chính
 
 protected:
     virtual void build() = 0;                      // tạo các ô khi mở
     virtual void command(int id, int code) = 0;
     virtual void notify(NMHDR*) {}
+    virtual void drawRow(const DRAWITEMSTRUCT&) const {}   // một dòng của LISTBOX tự vẽ
+    virtual void listKey(int) {}                           // phím bấm trong LISTBOX
 
     HWND add(const wchar_t* cls, const wchar_t* text, DWORD style, int id, int x, int y, int w, int h,
              DWORD exStyle = 0);
@@ -35,6 +40,11 @@ protected:
     HWND combo(int id, int x, int y, int w, int h = 28);
     void fitCombo(HWND combo, int height);
     HWND toggle(const wchar_t* text, int id, int x, int y, int w, int h);   // cả hàng bấm được, công tắc ở mép phải
+    // Các nút chọn một: chữ liền nhau, hoặc ô màu. first: mở đầu một nhóm
+    HWND segment(const wchar_t* text, int id, int x, int y, int w, int h, bool first);
+    HWND swatch(const wchar_t* text, int id, int x, int y, int w, int h, COLORREF color, bool radio, bool first = false);
+    void setSwatch(int id, COLORREF color);
+    void drawChosen(Canvas& canvas, const RECT& r) const;   // nền của dòng đang chọn
     HWND navItem(const wchar_t* text, wchar_t icon, int id, int x, int y, int w);
     // Thẻ bo góc gồm nhiều hàng. page: chỉ hiện khi page_ bằng số này, -1 là luôn hiện
     void card(int x, int y, int w, int rows, int rowHeight, int page = -1);

@@ -32,7 +32,10 @@ struct Settings {
     int sound = 0, notify = 1, popup = 1, popupPosition = 0;
     int englishUi = 0;
     int rememberPerApp = 0, specialCases = 1, gameMode = 0;
-    int colorV = 0x3C28C8, colorE = 0xB46420;   // COLORREF: 0xBBGGRR
+    int colorV = 0x3C28C8, colorE = 0xB46420;   // nền biểu tượng khay, COLORREF: 0xBBGGRR
+    int inkV = 0xFFFFFF, inkE = 0xFFFFFF;       // chữ của biểu tượng khay
+    int themeMode = 0;             // 0 theo Windows, 1 sáng, 2 tối
+    int accentCustom = 0, accentColor = 0xB85F00;   // 0: màu nhấn của Windows
     // Công cụ chuyển mã
     int toolFrom = 1, toolTo = 0;
 };
@@ -49,6 +52,8 @@ extern const int kMethodCount;
 extern const wchar_t* const kCharsets[];
 extern const int kCharsetCount;
 constexpr int kPopupPositionCount = 5;
+
+int inkFor(int color);   // chữ đen hoặc trắng, dễ đọc trên nền color
 
 Settings loadSettings();
 bool saveSettings(const Settings& s);

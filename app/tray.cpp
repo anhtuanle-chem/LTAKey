@@ -5,11 +5,11 @@
 namespace {
 HWND g_popup;
 std::wstring g_text;
-COLORREF g_color;
+COLORREF g_color, g_ink;
 HWND g_clickOwner;
 UINT g_clickCommand;   // 0: chuột bấm xuyên qua ô
 
-void drawText(HDC dc, const RECT& r, const std::wstring& text, COLORREF color) {
+void drawText(HDC dc, const RECT& r, const std::wstring& text, COLORREF color, COLORREF ink) {
     int size = r.bottom - r.top;
     if (text.size() > 1) size = size * 6 / 10;
     HBRUSH brush = CreateSolidBrush(color);
@@ -19,8 +19,7 @@ void drawText(HDC dc, const RECT& r, const std::wstring& text, COLORREF color) {
                              ANTIALIASED_QUALITY, 0, L"Segoe UI");
     HGDIOBJ old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    int light = (GetRValue(color) * 3 + GetGValue(color) * 6 + GetBValue(color)) / 10;
-    SetTextColor(dc, light > 160 ? RGB(0, 0, 0) : RGB(255, 255, 255));
+    SetTextColor(dc, ink);
     RECT t = r;
     DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
@@ -33,7 +32,7 @@ LRESULT CALLBACK popupProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT r;
         GetClientRect(hwnd, &r);
-        drawText(dc, r, g_text, g_color);
+        drawText(dc, r, g_text, g_color, g_ink);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -53,7 +52,7 @@ LRESULT CALLBACK popupProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 }  // namespace
 
-HICON makeLetterIcon(wchar_t letter, COLORREF color, int size) {
+HICON makeLetterIcon(wchar_t letter, COLORREF color, COLORREF ink, int size) {
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
     bi.bmiHeader.biWidth = size;
@@ -68,7 +67,7 @@ HICON makeLetterIcon(wchar_t letter, COLORREF color, int size) {
     if (image && mask) {
         HGDIOBJ old = SelectObject(dc, image);
         RECT r{0, 0, size, size};
-        drawText(dc, r, std::wstring(1, letter), color);
+        drawText(dc, r, std::wstring(1, letter), color, ink);
         GdiFlush();
         HRGN shape = CreateRoundRectRgn(0, 0, size + 1, size + 1, size / 3, size / 3);
         for (int y = 0; y < size; ++y)
@@ -102,8 +101,8 @@ void Tray::remove() {
     icon_ = nullptr;
 }
 
-void Tray::update(bool vietnamese, COLORREF color, const std::wstring& tip) {
-    HICON icon = makeLetterIcon(vietnamese ? L'V' : L'E', color, GetSystemMetrics(SM_CXSMICON));
+void Tray::update(bool vietnamese, COLORREF color, COLORREF ink, const std::wstring& tip) {
+    HICON icon = makeLetterIcon(vietnamese ? L'V' : L'E', color, ink, GetSystemMetrics(SM_CXSMICON));
     NOTIFYICONDATAW d{sizeof(d)};
     d.hWnd = owner_;
     d.uID = 1;
@@ -128,11 +127,11 @@ void Tray::notify(const std::wstring& text) {
     Shell_NotifyIconW(NIM_MODIFY, &d);
 }
 
-void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, int position) {
-    showTextPopup(instance, vietnamese ? L"V" : L"E", color, position);
+void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, COLORREF ink, int position) {
+    showTextPopup(instance, vietnamese ? L"V" : L"E", color, position, nullptr, 0, ink);
 }
 
-void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position, HWND owner, UINT command) {
+void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position, HWND owner, UINT command, COLORREF ink) {
     if (!g_popup) {
         WNDCLASSW wc{};
         wc.lpfnWndProc = popupProc;
@@ -148,6 +147,7 @@ void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color,
     }
     g_text = text;
     g_color = color;
+    g_ink = ink;
     g_clickOwner = owner;
     g_clickCommand = command;
     const LONG_PTR style = GetWindowLongPtrW(g_popup, GWL_EXSTYLE);

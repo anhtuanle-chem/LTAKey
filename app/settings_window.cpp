@@ -5,21 +5,40 @@
 #include <utility>
 #include <vector>
 
+#include "theme.h"
+#include "tray.h"
 #include "ui.h"
 
 namespace {
 
 enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
-    kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kColorV, kColorE,
+    kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kColorV, kInkV, kColorE, kInkE,
     kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme, kUpdateIme,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
+    kThemeMode = 240,  // 3 nút: theo Windows, sáng, tối
+    kAccent = 250,     // các ô màu nhấn
     kCheck = 300       // các công tắc trong kChecks
 };
 
-enum Page { kTyping, kKeys, kApps, kSystem, kTools, kPages };
+enum Page { kTyping, kKeys, kApps, kLook, kSystem, kTools, kPages };
+
+// Màu nhấn có sẵn. Ô đầu là màu của Windows, ô cuối do người dùng tự chọn.
+struct Accent { const wchar_t *vi, *en; COLORREF color; };
+const Accent kAccents[] = {
+    {L"theo Windows", L"from Windows", 0},
+    {L"xanh dương", L"blue", RGB(0x00, 0x5F, 0xB8)},
+    {L"xanh ngọc", L"teal", RGB(0x03, 0x83, 0x87)},
+    {L"xanh lá", L"green", RGB(0x10, 0x7C, 0x10)},
+    {L"cam", L"orange", RGB(0xCA, 0x50, 0x10)},
+    {L"đỏ", L"red", RGB(0xC4, 0x2B, 0x1C)},
+    {L"hồng", L"pink", RGB(0xBF, 0x00, 0x77)},
+    {L"tím", L"purple", RGB(0x74, 0x4D, 0xA9)},
+    {L"tự chọn...", L"custom...", 0},
+};
+constexpr int kAccentCount = static_cast<int>(std::size(kAccents)), kOwnAccent = kAccentCount - 1;
 
 struct CheckItem { const wchar_t *vi, *en; int Settings::*member; };
 
@@ -79,8 +98,12 @@ namespace {
 class SettingsWindow : public Dialog {
 public:
     SettingsWindow(const Settings& s, bool autostart, SettingsActions a)
-        : settings_(s), autostart_(autostart), actions_(std::move(a)) { current = this; }
-    ~SettingsWindow() override { current = nullptr; }
+        : settings_(s), before_(s), autostart_(autostart), actions_(std::move(a)) { current = this; }
+    ~SettingsWindow() override {
+        current = nullptr;
+        for (HICON icon : trayIcons_) if (icon) DestroyIcon(icon);
+        if (!saved_) preview(before_);   // chưa lưu thì trả lại màu cũ
+    }
     static SettingsWindow* current;
 
 private:
@@ -123,6 +146,7 @@ private:
     void build() override {
         struct { const wchar_t *vi, *en; wchar_t icon; } const nav[kPages] = {
             {L"Gõ phím", L"Typing", 0xE765}, {L"Phím tắt", L"Shortcuts", 0xE945}, {L"Ứng dụng", L"Apps", 0xE71D},
+            {L"Giao diện", L"Appearance", 0xE790},
             {L"Hệ thống", L"System", 0xE713}, {L"Công cụ", L"Tools", 0xE90F}};
         for (int i = 0; i < kPages; ++i) {
             HWND h = navItem(T(nav[i].vi, nav[i].en), nav[i].icon, kNavItem + i, 8, 8 + i * 38, 136);
@@ -132,6 +156,7 @@ private:
         buildTyping();
         buildKeys();
         buildApps();
+        buildLook();
         buildSystem();
         buildTools();
 
@@ -214,15 +239,86 @@ private:
         for (auto m : {&Settings::standardSend, &Settings::suggestFix1, &Settings::suggestFix2, &Settings::clipboardSend}) flag(m);
     }
 
+    void buildLook() {
+        begin(kLook);
+        group(3);
+        name(T(L"Chế độ màu", L"Color mode"), 140);
+        const wchar_t* modes[] = {T(L"Theo Windows", L"Windows"), T(L"Sáng", L"Light"), T(L"Tối", L"Dark")};
+        for (int i = 0, x = kEnd - 244; i < 3; ++i) {
+            const int w = i ? 68 : 104;
+            on(kLook, segment(modes[i], kThemeMode + i, x, y_ + 3, w, 26, !i));
+            x += w + 2;
+        }
+        y_ += kRow;
+        accentLabel_ = on(kLook, add(L"STATIC", L"", SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + kPad, y_ + 2, 168, kRow - 4));
+        for (int i = 0; i < kAccentCount; ++i)
+            on(kLook, swatch(T(kAccents[i].vi, kAccents[i].en), kAccent + i, kEnd - kAccentCount * 27 + 1 + i * 27, y_ + 3, 26, 26,
+                             kAccents[i].color, true, !i));
+        y_ += kRow;
+        flag(&Settings::englishUi);
+        gap();
+        heading(T(L"Biểu tượng khay và ô V/E", L"Tray icon and V/E popup"));
+        group(2);
+        trayRow(0, T(L"Khi gõ tiếng Việt", L"Vietnamese on"), kColorV, kInkV);
+        trayRow(1, T(L"Khi tắt tiếng Việt", L"Vietnamese off"), kColorE, kInkE);
+    }
+    void trayRow(int i, const wchar_t* text, int color, int ink) {
+        iconBox_[i] = on(kLook, add(L"STATIC", L"", SS_ICON | SS_REALSIZECONTROL, -1, kLeft + kPad, y_ + 5, 22, 22));
+        const DWORD style = SS_NOPREFIX | SS_CENTERIMAGE;
+        on(kLook, add(L"STATIC", text, style, -1, kLeft + kPad + 32, y_ + 2, 170, kRow - 4));
+        on(kLook, add(L"STATIC", T(L"Nền", L"Back"), style | SS_RIGHT, -1, kEnd - 196, y_ + 2, 44, kRow - 4));
+        on(kLook, swatch(T(L"Màu nền", L"Background color"), color, kEnd - 144, y_ + 6, 40, 20, 0, false));
+        on(kLook, add(L"STATIC", T(L"Chữ", L"Letter"), style | SS_RIGHT, -1, kEnd - 96, y_ + 2, 48, kRow - 4));
+        on(kLook, swatch(T(L"Màu chữ", L"Letter color"), ink, kEnd - 40, y_ + 6, 40, 20, 0, false));
+        y_ += kRow;
+    }
+
+    static void preview(const Settings& s) {
+        setThemeChoice(s.themeMode, s.accentCustom ? static_cast<COLORREF>(s.accentColor) : CLR_INVALID);
+        rethemeAll();
+    }
+    // Hiện các lựa chọn màu và xem trước ngay trong cửa sổ
+    void showLook() {
+        preview(settings_);
+        int chosen = 0;
+        if (settings_.accentCustom) {
+            chosen = kOwnAccent;
+            for (int i = 1; i < kOwnAccent; ++i)
+                if (static_cast<int>(kAccents[i].color) == settings_.accentColor) chosen = i;
+        }
+        if (chosen == kOwnAccent) ownAccent_ = settings_.accentColor;
+        setSwatch(kAccent, systemAccent());
+        setSwatch(kAccent + kOwnAccent, static_cast<COLORREF>(ownAccent_));
+        for (int i = 0; i < kAccentCount; ++i) setCheck(kAccent + i, i == chosen);
+        for (int i = 0; i < 3; ++i) setCheck(kThemeMode + i, i == settings_.themeMode);
+        SetWindowTextW(accentLabel_, (std::wstring(T(L"Màu nhấn: ", L"Accent: ")) + T(kAccents[chosen].vi, kAccents[chosen].en)).c_str());
+
+        const int colors[2][2] = {{settings_.colorV, settings_.inkV}, {settings_.colorE, settings_.inkE}};
+        const int ids[2][2] = {{kColorV, kInkV}, {kColorE, kInkE}};
+        for (int i = 0; i < 2; ++i) {
+            for (int k = 0; k < 2; ++k) setSwatch(ids[i][k], static_cast<COLORREF>(colors[i][k]));
+            HICON icon = makeLetterIcon(i ? L'E' : L'V', static_cast<COLORREF>(colors[i][0]), static_cast<COLORREF>(colors[i][1]), px(22));
+            SendMessageW(iconBox_[i], STM_SETICON, reinterpret_cast<WPARAM>(icon), 0);
+            if (trayIcons_[i]) DestroyIcon(trayIcons_[i]);
+            trayIcons_[i] = icon;
+        }
+    }
+    void pickAccent(int i) {
+        if (i == kOwnAccent) pickColor(ownAccent_);
+        settings_.accentCustom = i != 0;
+        if (i) settings_.accentColor = i == kOwnAccent ? ownAccent_ : static_cast<int>(kAccents[i].color);
+        showLook();
+    }
+
     void buildSystem() {
         begin(kSystem);
-        group(5);
+        group(4);
         on(kSystem, toggle(T(L"Khởi động cùng Windows", L"Start with Windows"), kAutostart, kLeft + kPad, y_ + 2, kInner, kRow - 4));
         y_ += kRow;
-        for (auto m : {&Settings::startVietnamese, &Settings::showSettingsOnStart, &Settings::runAsAdmin, &Settings::englishUi})
+        for (auto m : {&Settings::startVietnamese, &Settings::showSettingsOnStart, &Settings::runAsAdmin})
             flag(m);
         gap();
-        group(4);
+        group(3);
         flag(&Settings::notify);
         on(kSystem, combo(kPopupPosition, kEnd - 48 - 118, y_ + 3, 110, 26));
         flag(&Settings::popup);
@@ -230,8 +326,6 @@ private:
                                  T(L"Trên phải", L"Top right"), T(L"Giữa", L"Center"), T(L"Cạnh chuột", L"Near mouse")})
             addItem(kPopupPosition, p);
         flag(&Settings::sound);
-        on(kSystem, button(T(L"Chữ V", L"V"), kColorV, kEnd - 152, y_ + 3, 72, false, 26));
-        act(T(L"Màu biểu tượng khay", L"Tray icon color"), T(L"Chữ E", L"E"), kColorE, 72);
         gap();
         group(1);
         imeLabel_ = on(kSystem, add(L"STATIC", L"", SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + kPad, y_ + 2, 220, kRow - 4));
@@ -298,6 +392,7 @@ private:
         for (int i = 0; i < static_cast<int>(std::size(kChecks)); ++i)
             setCheck(kCheck + i, settings_.*kChecks[i].member != 0);
         setCheck(kAutostart, autostart_);
+        showLook();
         showKeyMapButton();
     }
 
@@ -350,6 +445,15 @@ private:
             if (code == BN_CLICKED && id - kNavItem != page_) showPage(id - kNavItem);
             return;
         }
+        if (id >= kThemeMode && id < kThemeMode + 3) {
+            if (code != BN_CLICKED || settings_.themeMode == id - kThemeMode) return;
+            settings_.themeMode = id - kThemeMode;
+            return showLook();
+        }
+        if (id >= kAccent && id < kAccent + kAccentCount) {
+            if (code == BN_CLICKED) pickAccent(id - kAccent);
+            return;
+        }
         switch (id) {
             case IDCANCEL: return close();
             case IDOK: {
@@ -358,7 +462,9 @@ private:
                     return warn(T(L"Hãy chọn ít nhất một phím Ctrl, Shift, Alt hoặc Win cho các phím chức năng.",
                                   L"Choose at least one of Ctrl, Shift, Alt or Win for the function keys."));
                 std::wstring error = actions_.save(s, checked(kAutostart));
-                return error.empty() ? close() : warn(error);
+                if (!error.empty()) return warn(error);
+                saved_ = true;
+                return close();
             }
             case kDefaults:
                 settings_ = Settings{};
@@ -367,8 +473,10 @@ private:
             case kMethod:
                 if (code == CBN_SELCHANGE) showKeyMapButton();
                 return;
-            case kColorV: return pickColor(settings_.colorV);
-            case kColorE: return pickColor(settings_.colorE);
+            case kColorV: pickColor(settings_.colorV); return showLook();
+            case kInkV: pickColor(settings_.inkV); return showLook();
+            case kColorE: pickColor(settings_.colorE); return showLook();
+            case kInkE: pickColor(settings_.inkE); return showLook();
             case kUpdateIme:
             case kInstallIme: return setupIme(true);
             case kUninstallIme: return setupIme(false);
@@ -381,11 +489,13 @@ private:
         }
     }
 
-    Settings settings_;
-    bool autostart_;
+    Settings settings_, before_;
+    bool autostart_, saved_ = false;
     SettingsActions actions_;
     std::vector<HWND> pages_[kPages];
-    HWND imeLabel_ = nullptr;
+    HWND imeLabel_ = nullptr, accentLabel_ = nullptr, iconBox_[2]{};
+    HICON trayIcons_[2]{};
+    int ownAccent_ = RGB(0x5B, 0x6B, 0x8C);
     Page build_ = kTyping;
     int y_ = 0;
 };
