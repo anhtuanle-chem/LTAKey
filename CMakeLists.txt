@@ -26,6 +26,7 @@ target_link_libraries(engine PRIVATE ukengine)
 add_executable(engine_tests tests/test_main.cpp app/app_rules.cpp)
 target_include_directories(engine_tests PRIVATE app)
 target_link_libraries(engine_tests PRIVATE engine)
+target_compile_definitions(engine_tests PRIVATE DICTIONARY="${CMAKE_SOURCE_DIR}/third_party/wordlist/Viet74K.txt")
 enable_testing()
 add_test(NAME engine COMMAND engine_tests)
 
@@ -54,5 +55,7 @@ if(WIN32)
   add_custom_command(TARGET LTAKey POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR}/macro.txt
             -DDEST=$<TARGET_FILE_DIR:LTAKey>/macro.txt
-            -P ${CMAKE_SOURCE_DIR}/cmake/seed_macro.cmake)
+            -P ${CMAKE_SOURCE_DIR}/cmake/seed_macro.cmake
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/third_party/wordlist/Viet74K.txt
+            $<TARGET_FILE_DIR:LTAKey>/tudien.txt)
 endif()

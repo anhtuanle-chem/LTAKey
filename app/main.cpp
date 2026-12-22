@@ -817,6 +817,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     g_rules = AppRules::parse(readText(dataPath(L"apps.txt")));
     loadMacros();
     loadKeyMap();
+    std::ifstream words(dataPath(L"tudien.txt"), std::ios::binary);
+    if (words) g_speller.loadDictionary({std::istreambuf_iterator<char>(words), {}});
     g_speller.setUserWords(to16(readText(dataPath(L"chinhta.txt"))));
 
     WNDCLASSW wc{};

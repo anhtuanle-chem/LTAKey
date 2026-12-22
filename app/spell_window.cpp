@@ -68,6 +68,7 @@ private:
         }
         std::wstring status = issues_.empty() ? T(L"Không thấy lỗi nào.", L"No problems found.")
                                               : std::to_wstring(issues_.size()) + T(L" chỗ cần xem lại.", L" places to review.");
+        if (!speller_.hasDictionary()) status += T(L" (thiếu tudien.txt)", L" (tudien.txt missing)");
         SetWindowTextW(item(kStatus), status.c_str());
     }
 

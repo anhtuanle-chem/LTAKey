@@ -32,12 +32,13 @@ chỉ có tác dụng tới khi chuyển sang ứng dụng khác.
 
 ## Kiểm tra chính tả
 
-Dựa trên luật cấu tạo âm tiết và danh sách lỗi thường gặp trong `engine/spelling.cpp`, không có từ điển
-đầy đủ. Thêm từ riêng trong `chinhta.txt`, mỗi dòng `sai = đúng`.
+Dựa trên luật cấu tạo âm tiết, danh sách lỗi thường gặp trong `engine/spelling.cpp` và danh sách từ của
+Hồ Ngọc Đức (`third_party/wordlist`). Không hiểu ngữ cảnh. Thêm từ riêng trong `chinhta.txt`, mỗi dòng `sai = đúng`.
 
 ## Cấu trúc
 
 - `third_party/ukengine/`: engine của UniKey, đã chỉnh để build bằng MSVC
+- `third_party/wordlist/`: danh sách từ tiếng Việt
 - `engine/`: lớp nối với ukengine và gõ tắt, không phụ thuộc Windows
 - `app/`: hook bàn phím (`main`), gửi phím (`output`), khay (`tray`), các cửa sổ
 - `ime/`: DLL cho cơ chế IME (Text Services Framework)
@@ -46,7 +47,7 @@ Dựa trên luật cấu tạo âm tiết và danh sách lỗi thường gặp t
 
 ## Chưa có
 
-Tự kiểm tra cập nhật, bảng mã VNU, từ điển chính tả đầy đủ.
+Tự kiểm tra cập nhật, bảng mã VNU.
 
 ## Giấy phép
 

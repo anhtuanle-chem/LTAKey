@@ -1,4 +1,6 @@
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <sstream>
 
@@ -217,6 +219,25 @@ void testSpelling() {
     expect(s.setUserWords(u"ko = không\r\nnghành = nghành") == 0, "tu cua toi");
     expect(first(u"Ko biết") == u"Không" && s.check(u"nghành").empty(), "dung tu cua toi");
     expect(s.setUserWords(u"a = b\nsai") == 2, "bao dong sai tu dien");
+
+    std::ifstream file(DICTIONARY, std::ios::binary);
+    vk::Speller d;
+    expect(d.loadDictionary({std::istreambuf_iterator<char>(file), {}}) > 50000, "doc tu dien");
+    auto suggest = [&](const char16_t* text) {
+        auto v = d.check(text);
+        return v.size() == 1 ? v[0].suggestion : std::u16string(u"?") + static_cast<char16_t>(u'0' + v.size());
+    };
+    expect(suggest(u"Xinh đẹp và dễ xợ") == u"Dễ sợ" || suggest(u"Xinh đẹp và dễ xợ") == u"dễ sợ", "de so");
+    expect(suggest(u"kỷ thuật mới") == u"kỹ thuật", "hoi nga");
+    expect(suggest(u"ở chung tâm lớn") == u"trung tâm", "ch tr");
+    expect(suggest(u"buổi sán") == u"buổi sáng", "n ng");
+    expect(suggest(u"mùa suân") == u"mùa xuân", "s x");
+    expect(suggest(u"KỶ THUẬT") == u"KỸ THUẬT", "viet hoa");
+    for (const char16_t* text : good)
+        for (const vk::SpellIssue& i : d.check(text))
+            std::printf("  tu dien bao [%s] -> [%s]\n", utf8(std::u16string(text).substr(i.pos, i.length)).c_str(), utf8(i.suggestion).c_str());
+    expect(d.checkTail(u"học kỷ thuật ", wrong, right) && right == u"kỹ thuật", "nhac theo tu dien");
+    expect(!d.checkTail(u"học kỹ thuật ", wrong, right), "khong nhac tu dung");
 }
 
 }  // namespace
