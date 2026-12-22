@@ -258,6 +258,12 @@ public:
     STDMETHODIMP OnInitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
     STDMETHODIMP OnUninitDocumentMgr(ITfDocumentMgr*) override { return S_OK; }
     STDMETHODIMP OnSetFocus(ITfDocumentMgr* now, ITfDocumentMgr*) override {
+        // Excel gặp chữ đầu tiên thì chuyển từ lưới sang ô sửa: focus tắt rồi bật lại trên cùng văn bản.
+        // Chốt chữ lúc đó là mất chữ. Ứng dụng kiểu cũ rời ô nhập thật thì tự chốt (OnCompositionTerminated).
+        if (composition_ && compositionContext_ && transitory(compositionContext_.get())) {
+            Ptr<ITfDocumentMgr> doc;
+            if (!now || (SUCCEEDED(compositionContext_->GetDocumentMgr(doc.put())) && doc.get() == now)) return S_OK;
+        }
         finishNow();
         watch(now);
         return S_OK;
