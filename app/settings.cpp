@@ -62,10 +62,10 @@ const Field kFields[] = {
     {L"SpecialCases", &Settings::specialCases, 1},
     {L"GameMode", &Settings::gameMode, 1},
     {L"Zoom", &Settings::zoom, static_cast<int>(std::size(kZooms)) - 1},
-    {L"ColorV", &Settings::colorV, 0xFFFFFF},
-    {L"ColorE", &Settings::colorE, 0xFFFFFF},
-    {L"InkV", &Settings::inkV, 0xFFFFFF},
-    {L"InkE", &Settings::inkE, 0xFFFFFF},
+    {L"LetterV", &Settings::letterV, 0xFFFFFF},
+    {L"LetterE", &Settings::letterE, 0xFFFFFF},
+    {L"OutlineV", &Settings::outlineV, 0xFFFFFF},
+    {L"OutlineE", &Settings::outlineE, 0xFFFFFF},
     {L"ThemeMode", &Settings::themeMode, 2},
     {L"AccentCustom", &Settings::accentCustom, 1},
     {L"AccentColor", &Settings::accentColor, 0xFFFFFF},
@@ -104,11 +104,6 @@ std::wstring dataPath(const wchar_t* name) {
     return p + name;
 }
 
-int inkFor(int color) {
-    const COLORREF c = static_cast<COLORREF>(color);
-    return (GetRValue(c) * 3 + GetGValue(c) * 6 + GetBValue(c)) / 10 > 160 ? 0 : 0xFFFFFF;
-}
-
 Settings loadSettings() {
     const std::wstring file = dataPath(L"settings.ini");
     Settings s;
@@ -127,9 +122,17 @@ Settings loadSettings() {
     readKey(L"HotkeyCode", L"Hotkey", kOldHotkeys, static_cast<UINT>(std::size(kOldHotkeys)), false, s.hotkey);
     readKey(L"MechanismCode", L"MechanismKey", kOldMechanismKeys, static_cast<UINT>(std::size(kOldMechanismKeys)), false, s.mechanismKey);
     readKey(L"RestoreCode", L"RestoreKey", kOldRestoreKeys, static_cast<UINT>(std::size(kOldRestoreKeys)), true, s.restoreKey);
-    // Bản cũ tự chọn màu chữ theo màu nền
-    if (static_cast<int>(GetPrivateProfileIntW(kSection, L"InkV", -1, file.c_str())) < 0) s.inkV = inkFor(s.colorV);
-    if (static_cast<int>(GetPrivateProfileIntW(kSection, L"InkE", -1, file.c_str())) < 0) s.inkE = inkFor(s.colorE);
+    // Bản cũ có ô nền. Chữ đen hoặc trắng trên nền màu thì nay lấy màu nền làm màu chữ.
+    auto readIcon = [&](const wchar_t* key, const wchar_t* oldBack, const wchar_t* oldInk, int& letter, int& outline) {
+        auto get = [&](const wchar_t* k) { return static_cast<int>(GetPrivateProfileIntW(kSection, k, -1, file.c_str())); };
+        const int back = get(oldBack), ink = get(oldInk);
+        if (get(key) >= 0 || back < 0 || back > 0xFFFFFF) return;
+        const bool plain = ink <= 0 || ink >= 0xFFFFFF;
+        letter = plain ? back : ink;
+        outline = plain ? (ink == 0 ? 0 : 0xFFFFFF) : back;
+    };
+    readIcon(L"LetterV", L"ColorV", L"InkV", s.letterV, s.outlineV);
+    readIcon(L"LetterE", L"ColorE", L"InkE", s.letterE, s.outlineE);
     return s;
 }
 

@@ -9,7 +9,6 @@
 
 #include "hotkey.h"
 #include "theme.h"
-#include "tray.h"
 
 namespace {
 bool g_english = false;
@@ -88,7 +87,7 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    static const HICON icon = makeLetterIcon(L'L', RGB(0xC8, 0x28, 0x3C), RGB(255, 255, 255), 32);
+    static const HICON icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     wc.hIcon = icon;
     wc.lpszClassName = kClass;
     RegisterClassW(&wc);   // lần gọi sau thất bại vô hại vì lớp đã có

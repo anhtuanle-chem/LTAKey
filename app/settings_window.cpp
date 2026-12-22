@@ -22,7 +22,7 @@ namespace {
 
 enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
-    kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kColorV, kInkV, kColorE, kInkE,
+    kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kLetterV, kOutlineV, kLetterE, kOutlineE,
     kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme, kUpdateIme,
     kZoom, kLicense, kFolder,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
@@ -271,17 +271,17 @@ private:
         gap();
         heading(T(L"Biểu tượng khay và ô V/E", L"Tray icon and V/E popup"));
         group(2);
-        trayRow(0, T(L"Khi gõ tiếng Việt", L"Vietnamese on"), kColorV, kInkV);
-        trayRow(1, T(L"Khi tắt tiếng Việt", L"Vietnamese off"), kColorE, kInkE);
+        trayRow(0, T(L"Khi gõ tiếng Việt", L"Vietnamese on"), kLetterV, kOutlineV);
+        trayRow(1, T(L"Khi tắt tiếng Việt", L"Vietnamese off"), kLetterE, kOutlineE);
     }
-    void trayRow(int i, const wchar_t* text, int color, int ink) {
+    void trayRow(int i, const wchar_t* text, int letter, int outline) {
         iconBox_[i] = on(kLook, add(L"STATIC", L"", SS_ICON | SS_REALSIZECONTROL, -1, kLeft + kPad, y_ + 5, 22, 22));
         const DWORD style = SS_NOPREFIX | SS_CENTERIMAGE;
         on(kLook, add(L"STATIC", text, style, -1, kLeft + kPad + 32, y_ + 2, 170, kRow - 4));
-        on(kLook, add(L"STATIC", T(L"Nền", L"Back"), style | SS_RIGHT, -1, kEnd - 196, y_ + 2, 44, kRow - 4));
-        on(kLook, swatch(T(L"Màu nền", L"Background color"), color, kEnd - 144, y_ + 6, 40, 20, 0, false));
-        on(kLook, add(L"STATIC", T(L"Chữ", L"Letter"), style | SS_RIGHT, -1, kEnd - 96, y_ + 2, 48, kRow - 4));
-        on(kLook, swatch(T(L"Màu chữ", L"Letter color"), ink, kEnd - 40, y_ + 6, 40, 20, 0, false));
+        on(kLook, add(L"STATIC", T(L"Chữ", L"Letter"), style | SS_RIGHT, -1, kEnd - 196, y_ + 2, 44, kRow - 4));
+        on(kLook, swatch(T(L"Màu chữ", L"Letter color"), letter, kEnd - 144, y_ + 6, 40, 20, 0, false));
+        on(kLook, add(L"STATIC", T(L"Viền", L"Outline"), style | SS_RIGHT, -1, kEnd - 96, y_ + 2, 48, kRow - 4));
+        on(kLook, swatch(T(L"Màu viền", L"Outline color"), outline, kEnd - 40, y_ + 6, 40, 20, 0, false));
         y_ += kRow;
     }
 
@@ -305,8 +305,8 @@ private:
         for (int i = 0; i < 3; ++i) setCheck(kThemeMode + i, i == settings_.themeMode);
         SetWindowTextW(accentLabel_, (std::wstring(T(L"Màu nhấn: ", L"Accent: ")) + T(kAccents[chosen].vi, kAccents[chosen].en)).c_str());
 
-        const int colors[2][2] = {{settings_.colorV, settings_.inkV}, {settings_.colorE, settings_.inkE}};
-        const int ids[2][2] = {{kColorV, kInkV}, {kColorE, kInkE}};
+        const int colors[2][2] = {{settings_.letterV, settings_.outlineV}, {settings_.letterE, settings_.outlineE}};
+        const int ids[2][2] = {{kLetterV, kOutlineV}, {kLetterE, kOutlineE}};
         for (int i = 0; i < 2; ++i) {
             for (int k = 0; k < 2; ++k) setSwatch(ids[i][k], static_cast<COLORREF>(colors[i][k]));
             HICON icon = makeLetterIcon(i ? L'E' : L'V', static_cast<COLORREF>(colors[i][0]), static_cast<COLORREF>(colors[i][1]), px(22));
@@ -526,10 +526,10 @@ private:
             case kMethod:
                 if (code == CBN_SELCHANGE) showKeyMapButton();
                 return;
-            case kColorV: pickColor(settings_.colorV); return showLook();
-            case kInkV: pickColor(settings_.inkV); return showLook();
-            case kColorE: pickColor(settings_.colorE); return showLook();
-            case kInkE: pickColor(settings_.inkE); return showLook();
+            case kLetterV: pickColor(settings_.letterV); return showLook();
+            case kOutlineV: pickColor(settings_.outlineV); return showLook();
+            case kLetterE: pickColor(settings_.letterE); return showLook();
+            case kOutlineE: pickColor(settings_.outlineE); return showLook();
             case kUpdateIme:
             case kInstallIme: return setupIme(true);
             case kUninstallIme: return setupIme(false);

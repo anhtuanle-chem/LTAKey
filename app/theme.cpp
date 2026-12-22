@@ -175,3 +175,33 @@ void Canvas::text(const wchar_t* s, RECT r, HFONT font, COLORREF color, UINT for
     DrawTextW(dc_, s, -1, &r, format);
     SelectObject(dc_, old);
 }
+
+HICON makeLetterIcon(wchar_t letter, COLORREF color, COLORREF outline, int size) {
+    using namespace Gdiplus;
+    startGdiplus();
+    Bitmap image(size, size, PixelFormat32bppARGB);
+    {
+        // Phóng nét chữ cho vừa khít khung, chừa chỗ cho viền
+        GraphicsPath path;
+        FontFamily family(L"Segoe UI");
+        path.AddString(&letter, 1, &family, FontStyleBold, 100, PointF(0, 0), nullptr);
+        RectF box;
+        path.GetBounds(&box);
+        if (box.Width <= 0 || box.Height <= 0) return nullptr;
+        const float border = max(1.0f, size / 12.0f), room = size - 2 * border;
+        const float sy = room / box.Height, sx = min(room / box.Width, sy * 1.15f);
+        Matrix fit(sx, 0, 0, sy, size / 2.0f - (box.X + box.Width / 2) * sx, size / 2.0f - (box.Y + box.Height / 2) * sy);
+        path.Transform(&fit);
+        Graphics g(&image);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(PixelOffsetModeHalf);
+        Pen pen(solid(outline), border * 2);
+        pen.SetLineJoin(LineJoinRound);
+        g.DrawPath(&pen, &path);
+        SolidBrush fill(solid(color));
+        g.FillPath(&fill, &path);
+    }
+    HICON icon = nullptr;
+    image.GetHICON(&icon);
+    return icon;
+}

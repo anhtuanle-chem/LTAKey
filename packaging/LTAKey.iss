@@ -14,14 +14,20 @@ VersionInfoVersion={#Version}
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\LTAKey
 DisableProgramGroupPage=yes
-DisableDirPage=no
+; Chỉ có một trang chọn (trang việc làm thêm), ô nơi cài được đưa sang đó, xem InitializeWizard
+DisableDirPage=yes
+DisableReadyPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-LicenseFile={#Stage}\LICENSE.txt
 SetupIconFile=..\app\LTAKey.ico
 UninstallDisplayIcon={app}\LTAKey.exe
-WizardStyle=modern
+; Theo nền sáng/tối của Windows
+WizardStyle=modern dynamic windows11 hidebevels
+WizardBackColor=#ffffff
+WizardBackColorDynamicDark=#202020
+WizardImageFile=trinh-cai.png
+WizardSmallImageFile=
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=no
@@ -33,7 +39,7 @@ Name: "vi"; MessagesFile: "compiler:Default.isl,TiengViet.isl"
 [Tasks]
 Name: "autostart"; Description: "Khởi động cùng Windows"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
-Name: "ime"; Description: "Cài và dùng cơ chế IME của Windows (cần quyền admin)"; Flags: unchecked
+Name: "ime"; Description: "Dùng cơ chế IME của Windows (cần quyền admin)"; Flags: unchecked
 
 [Files]
 ; Bảng gõ tắt là của người dùng: không ghi đè, không tự xoá
@@ -70,6 +76,93 @@ begin
     I := I + 1;
   end;
   Result := not CheckForMutexes(Mutex);
+end;
+
+procedure ShowLicense(Sender: TObject; const Link: string; LinkType: TSysLinkType);
+var
+  Code: Integer;
+begin
+  ExtractTemporaryFile('LICENSE.txt');
+  ShellExec('open', ExpandConstant('{tmp}\LICENSE.txt'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+// Hình ở cạnh trái của mọi trang, và một trang duy nhất để chọn
+procedure InitializeWizard;
+var
+  Gap: Integer;
+  DirLabel: TNewStaticText;
+  License: TNewLinkLabel;
+begin
+  with WizardForm do begin
+    Gap := ClientHeight * 538 div 1152;   // tỉ lệ của trinh-cai.png
+    WizardBitmapImage.Parent := WizardForm;
+    WizardBitmapImage.Stretch := True;
+    WizardBitmapImage.SetBounds(0, 0, Gap, ClientHeight);
+    OuterNotebook.Left := Gap;
+    OuterNotebook.Width := ClientWidth - Gap;
+    MainPanel.Width := InnerPage.ClientWidth;
+    InnerNotebook.Left := ScaleX(24);
+    InnerNotebook.Width := InnerPage.ClientWidth - ScaleX(48);
+    PageNameLabel.Left := ScaleX(24);
+    PageNameLabel.Top := ScaleY(20);
+    PageNameLabel.Width := MainPanel.Width - ScaleX(48);
+    PageNameLabel.Font.Size := 15;
+    PageNameLabel.Height := ScaleY(30);
+    PageDescriptionLabel.Left := PageNameLabel.Left;
+    PageDescriptionLabel.Top := PageNameLabel.Top + ScaleY(32);
+    PageDescriptionLabel.Width := PageNameLabel.Width;
+    MainPanel.Height := PageDescriptionLabel.Top + ScaleY(24);
+    InnerNotebook.Height := InnerNotebook.Top + InnerNotebook.Height - MainPanel.Height - ScaleY(12);
+    InnerNotebook.Top := MainPanel.Height + ScaleY(12);
+
+    SelectTasksLabel.Visible := False;
+    DirLabel := TNewStaticText.Create(WizardForm);
+    DirLabel.Parent := SelectTasksPage;
+    DirLabel.Caption := 'Nơi cài';
+    DirBrowseButton.Parent := SelectTasksPage;
+    DirBrowseButton.Caption := 'Đổi...';
+    DirBrowseButton.Width := ScaleX(72);
+    DirBrowseButton.Left := SelectTasksPage.ClientWidth - DirBrowseButton.Width;
+    DirBrowseButton.Top := DirLabel.Height + ScaleY(6);
+    // Chỉ đổi bằng nút để đường dẫn luôn hợp lệ
+    DirEdit.Parent := SelectTasksPage;
+    DirEdit.ReadOnly := True;
+    DirEdit.Left := 0;
+    DirEdit.Width := DirBrowseButton.Left - ScaleX(8);
+    DirEdit.Top := DirBrowseButton.Top + (DirBrowseButton.Height - DirEdit.Height) div 2;
+
+    License := TNewLinkLabel.Create(WizardForm);
+    License.Parent := SelectTasksPage;
+    License.Caption := 'Phần mềm tự do, theo <a id="gpl">giấy phép GPL</a>.';
+    License.AdjustHeight;
+    License.Top := SelectTasksPage.ClientHeight - License.Height - ScaleY(8);
+    License.Anchors := [akLeft, akBottom];
+    License.OnLinkClick := @ShowLicense;
+
+    TasksList.Left := 0;
+    TasksList.Width := SelectTasksPage.ClientWidth;
+    TasksList.Top := DirBrowseButton.Top + DirBrowseButton.Height + ScaleY(18);
+    TasksList.Height := License.Top - TasksList.Top - ScaleY(8);
+    TasksList.MinItemHeight := ScaleY(30);
+
+    WizardBitmapImage2.Visible := False;
+    FinishedHeadingLabel.Left := ScaleX(24);
+    FinishedHeadingLabel.Width := FinishedPage.ClientWidth - ScaleX(48);
+    FinishedHeadingLabel.Font.Size := 15;
+    FinishedLabel.Left := FinishedHeadingLabel.Left;
+    FinishedLabel.Width := FinishedHeadingLabel.Width;
+    RunList.Left := FinishedHeadingLabel.Left;
+    RunList.Width := FinishedHeadingLabel.Width;
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  WizardForm.BackButton.Visible := False;
+  if CurPageID = wpSelectTasks then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall)
+  else if CurPageID = wpFinished then
+    WizardForm.NextButton.Left := WizardForm.CancelButton.Left;   // nút Huỷ đã ẩn
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

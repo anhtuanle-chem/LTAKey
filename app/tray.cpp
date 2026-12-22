@@ -1,5 +1,7 @@
 #include "tray.h"
 
+#include "theme.h"
+
 #include <shellapi.h>
 
 namespace {
@@ -52,40 +54,6 @@ LRESULT CALLBACK popupProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 }  // namespace
 
-HICON makeLetterIcon(wchar_t letter, COLORREF color, COLORREF ink, int size) {
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = size;
-    bi.bmiHeader.biHeight = -size;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    DWORD* bits = nullptr;
-    HDC dc = CreateCompatibleDC(nullptr);
-    HBITMAP image = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, reinterpret_cast<void**>(&bits), nullptr, 0);
-    HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
-    HICON icon = nullptr;
-    if (image && mask) {
-        HGDIOBJ old = SelectObject(dc, image);
-        RECT r{0, 0, size, size};
-        drawText(dc, r, std::wstring(1, letter), color, ink);
-        GdiFlush();
-        HRGN shape = CreateRoundRectRgn(0, 0, size + 1, size + 1, size / 3, size / 3);
-        for (int y = 0; y < size; ++y)
-            for (int x = 0; x < size; ++x) {
-                DWORD& p = bits[y * size + x];
-                p = PtInRegion(shape, x, y) ? p | 0xFF000000 : 0;
-            }
-        DeleteObject(shape);
-        SelectObject(dc, old);
-        ICONINFO info{TRUE, 0, 0, mask, image};
-        icon = CreateIconIndirect(&info);
-    }
-    if (image) DeleteObject(image);
-    if (mask) DeleteObject(mask);
-    DeleteDC(dc);
-    return icon;
-}
-
 void Tray::add(HWND owner, UINT message) {
     owner_ = owner;
     message_ = message;
@@ -101,8 +69,8 @@ void Tray::remove() {
     icon_ = nullptr;
 }
 
-void Tray::update(bool vietnamese, COLORREF color, COLORREF ink, const std::wstring& tip) {
-    HICON icon = makeLetterIcon(vietnamese ? L'V' : L'E', color, ink, GetSystemMetrics(SM_CXSMICON));
+void Tray::update(bool vietnamese, COLORREF letter, COLORREF outline, const std::wstring& tip) {
+    HICON icon = makeLetterIcon(vietnamese ? L'V' : L'E', letter, outline, GetSystemMetrics(SM_CXSMICON));
     NOTIFYICONDATAW d{sizeof(d)};
     d.hWnd = owner_;
     d.uID = 1;
@@ -127,8 +95,8 @@ void Tray::notify(const std::wstring& text) {
     Shell_NotifyIconW(NIM_MODIFY, &d);
 }
 
-void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, COLORREF ink, int position) {
-    showTextPopup(instance, vietnamese ? L"V" : L"E", color, position, nullptr, 0, ink);
+void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF letter, COLORREF back, int position) {
+    showTextPopup(instance, vietnamese ? L"V" : L"E", back, position, nullptr, 0, letter);
 }
 
 void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position, HWND owner, UINT command, COLORREF ink) {

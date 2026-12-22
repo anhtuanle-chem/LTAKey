@@ -32,9 +32,9 @@ struct Settings {
     int sound = 0, notify = 1, popup = 1, popupPosition = 0;
     int englishUi = 0;
     int rememberPerApp = 0, specialCases = 1, gameMode = 0;
-    int colorV = 0x3C28C8, colorE = 0xB46420;   // nền biểu tượng khay, COLORREF: 0xBBGGRR
+    int letterV = 0x3C28C8, letterE = 0xB46420;     // chữ của biểu tượng khay, COLORREF: 0xBBGGRR
+    int outlineV = 0xFFFFFF, outlineE = 0xFFFFFF;   // viền chữ, cũng là nền của ô V/E
     int zoom = 0;                               // chỉ số trong kZooms
-    int inkV = 0xFFFFFF, inkE = 0xFFFFFF;       // chữ của biểu tượng khay
     int themeMode = 0;             // 0 theo Windows, 1 sáng, 2 tối
     int accentCustom = 0, accentColor = 0xB85F00;   // 0: màu nhấn của Windows
     // Công cụ chuyển mã
@@ -48,7 +48,6 @@ extern const int kCharsetCount;
 constexpr int kPopupPositionCount = 5;
 constexpr int kZooms[] = {100, 110, 125, 150, 175};   // cỡ cửa sổ, phần trăm
 
-int inkFor(int color);   // chữ đen hoặc trắng, dễ đọc trên nền color
 
 Settings loadSettings();
 bool saveSettings(const Settings& s);

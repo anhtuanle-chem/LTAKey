@@ -269,8 +269,8 @@ void updateTray() {
     int charset = static_cast<int>(composer().charset);
     if (charset) tip += std::wstring(L", ") + kCharsets[charset];
     if (g_settings.hotkey) tip += L" (" + hotkeyName(g_settings.hotkey) + L")";
-    g_tray.update(vi, static_cast<COLORREF>(vi ? g_settings.colorV : g_settings.colorE),
-                  static_cast<COLORREF>(vi ? g_settings.inkV : g_settings.inkE), tip);
+    g_tray.update(vi, static_cast<COLORREF>(vi ? g_settings.letterV : g_settings.letterE),
+                  static_cast<COLORREF>(vi ? g_settings.outlineV : g_settings.outlineE), tip);
 }
 
 void notify(const std::wstring& text) {
@@ -411,8 +411,8 @@ void setVietnamese(bool on) {
     publishIme();
     updateTray();
     if (g_settings.popup)
-        showModePopup(g_instance, on, static_cast<COLORREF>(on ? g_settings.colorV : g_settings.colorE),
-                      static_cast<COLORREF>(on ? g_settings.inkV : g_settings.inkE), g_settings.popupPosition);
+        showModePopup(g_instance, on, static_cast<COLORREF>(on ? g_settings.letterV : g_settings.letterE),
+                      static_cast<COLORREF>(on ? g_settings.outlineV : g_settings.outlineE), g_settings.popupPosition);
     if (g_settings.sound) MessageBeep(on ? MB_ICONASTERISK : MB_OK);
 }
 
