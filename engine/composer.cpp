@@ -63,6 +63,12 @@ const std::u16string* Composer::findMacro() const {
     return it == macros_.end() ? nullptr : &it->second;
 }
 
+bool Composer::macroStarts() const {
+    if (!macrosEnabled || raw_.empty()) return false;
+    auto it = macros_.lower_bound(raw_);
+    return it != macros_.end() && it->first.compare(0, raw_.size(), raw_) == 0;
+}
+
 Edit Composer::change(const std::u16string& before, const std::u16string& after) const {
     return diff(encode(before, charset), encode(after, charset));
 }

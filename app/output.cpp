@@ -7,7 +7,7 @@
 
 namespace {
 
-// Clipboard của người dùng trong lúc VietKey mượn để dán chữ
+// Clipboard của người dùng trong lúc LTAKey mượn để dán chữ
 bool g_borrowed = false;
 std::wstring g_saved;
 DWORD g_sequence = 0;

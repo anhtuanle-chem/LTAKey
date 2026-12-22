@@ -13,6 +13,7 @@ namespace {
 enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kTabs, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kColorV, kColorE,
+    kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kCheck = 300       // các ô trong kChecks
@@ -34,11 +35,12 @@ const CheckItem kChecks[] = {
     {kBasic, 1, 2, L"Tắt khi bàn phím không phải US", L"Off when layout is not US", &Settings::usLayoutOnly},
     {kBasic, 1, 3, L"Sửa lỗi gợi ý, cách 1 (ký tự đệm)", L"Autocomplete fix 1 (filler)", &Settings::suggestFix1},
     {kBasic, 1, 4, L"Sửa lỗi gợi ý, cách 2 (bôi đen)", L"Autocomplete fix 2 (select)", &Settings::suggestFix2},
+    {kBasic, 1, 5, L"Nhắc lỗi chính tả khi gõ", L"Warn about misspellings while typing", &Settings::spellHint},
     {kBasic, 0, 7, L"Cho phép gõ tắt", L"Enable macros", &Settings::macrosEnabled},
     {kBasic, 0, 8, L"Vẫn gõ tắt khi tắt tiếng Việt", L"Macros also when Vietnamese is off", &Settings::macrosWhenOff},
     {kBasic, 1, 8, L"Dùng clipboard khi gõ tắt", L"Use clipboard for macros", &Settings::macroClipboard},
     {kSystem, 0, 1, L"Chạy với quyền admin", L"Run as administrator", &Settings::runAsAdmin},
-    {kSystem, 0, 2, L"Bật tiếng Việt khi mở VietKey", L"Start in Vietnamese mode", &Settings::startVietnamese},
+    {kSystem, 0, 2, L"Bật tiếng Việt khi mở LTAKey", L"Start in Vietnamese mode", &Settings::startVietnamese},
     {kSystem, 0, 3, L"Hiện cửa sổ này khi khởi động", L"Show this window on start", &Settings::showSettingsOnStart},
     {kSystem, 0, 4, L"Âm thanh khi chuyển chế độ", L"Sound when switching mode", &Settings::sound},
     {kSystem, 0, 5, L"Hiện thông báo", L"Show notifications", &Settings::notify},
@@ -62,7 +64,7 @@ const wchar_t* fnName(int i) {
         case 8: return T(L"F9  Bật/tắt gõ tắt", L"F9  Toggle macros");
         case 9: return T(L"F10  Bật/tắt gửi một lượt", L"F10  Toggle batch sending");
         case 10: return T(L"F11  Bật/tắt cài đặt riêng", L"F11  Toggle per-app settings");
-        default: return T(L"F12  Khởi động lại bộ gõ", L"F12  Reset VietKey");
+        default: return T(L"F12  Khởi động lại bộ gõ", L"F12  Reset LTAKey");
     }
 }
 
@@ -74,7 +76,7 @@ public:
     static SettingsWindow* current;
 
 private:
-    static constexpr int kLeft = 32, kRight = 318, kTop = 136, kRow = 28;
+    static constexpr int kLeft = 32, kRight = 318, kTop = 170, kRow = 28;
     static int columnX(int c) { return c ? kRight : kLeft; }
     static int rowY(int r) { return kTop + r * kRow; }
 
@@ -95,11 +97,16 @@ private:
         combo(kCharset, 116, 16, 340);
         label(T(L"Kiểu gõ", L"Input method"), 20, 54, 90);
         combo(kMethod, 116, 50, 340);
+        button(T(L"Chính tả...", L"Spelling..."), kSpelling, 468, 83, 116);
         button(T(L"Sửa phím...", L"Edit keys..."), kEditKeyMap, 468, 49, 116);
+        label(T(L"Cơ chế", L"Mechanism"), 20, 88, 90);
+        combo(kMechanism, 116, 84, 340);
+        addItem(kMechanism, T(L"Hook bàn phím (không cần cài)", L"Keyboard hook (no installation)"));
+        addItem(kMechanism, T(L"IME của Windows (cần cài một lần)", L"Windows IME (installed once)"));
         for (int i = 0; i < kCharsetCount; ++i) addItem(kCharset, kCharsets[i]);
         for (int i = 0; i < kMethodCount; ++i) addItem(kMethod, kMethods[i]);
 
-        HWND tabs = add(WC_TABCONTROLW, L"", WS_TABSTOP, kTabs, 16, 92, 568, 27);   // chỉ lấy dải tên tab
+        HWND tabs = add(WC_TABCONTROLW, L"", WS_TABSTOP, kTabs, 16, 126, 568, 27);   // chỉ lấy dải tên tab
         const wchar_t* names[kPages] = {T(L"Cơ bản", L"Basic"), T(L"Phím tắt", L"Shortcuts"), T(L"Hệ thống", L"System")};
         for (int i = 0; i < kPages; ++i) {
             TCITEMW t{};
@@ -128,11 +135,16 @@ private:
         on(kSystem, button(T(L"Chữ V...", L"V..."), kColorV, kRight + 18, rowY(6) - 3, 90));
         on(kSystem, button(T(L"Chữ E...", L"E..."), kColorE, kRight + 116, rowY(6) - 3, 90));
 
-        button(T(L"Mặc định", L"Defaults"), kDefaults, 16, 416, 92);
-        button(T(L"Chuyển mã...", L"Converter..."), kConverter, 116, 416, 112);
-        button(T(L"Thoát VietKey", L"Quit VietKey"), kQuit, 236, 416, 112);
-        button(T(L"Lưu", L"Save"), IDOK, 392, 416, 92, true);
-        button(T(L"Huỷ", L"Cancel"), IDCANCEL, 492, 416, 92);
+        button(T(L"Mặc định", L"Defaults"), kDefaults, 16, 476, 92);
+        button(T(L"Chuyển mã...", L"Converter..."), kConverter, 116, 476, 112);
+        button(T(L"Thoát LTAKey", L"Quit LTAKey"), kQuit, 236, 476, 112);
+        button(T(L"Lưu", L"Save"), IDOK, 392, 476, 92, true);
+        button(T(L"Huỷ", L"Cancel"), IDCANCEL, 492, 476, 92);
+
+        on(kSystem, label(T(L"IME của Windows:", L"Windows IME:"), kLeft, rowY(8) + 2, 140));
+        on(kSystem, button(L"", kInstallIme, kLeft + 158, rowY(8) - 3, 110));
+        on(kSystem, button(T(L"Gỡ", L"Remove"), kUninstallIme, kLeft + 276, rowY(8) - 3, 90));
+        showIme();
 
         // Tab nằm dưới cùng để không che các ô bên trong
         SetWindowPos(tabs, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -143,27 +155,56 @@ private:
     void buildKeys() {
         on(kKeys, label(T(L"Chuyển V/E", L"Switch V/E"), kLeft, rowY(0) + 3, 130));
         on(kKeys, combo(kHotkey, kLeft + 170, rowY(0), 190));
-        on(kKeys, label(T(L"Trả từ về phím gốc", L"Restore typed keys"), kLeft, rowY(1) + 5, 160));
-        on(kKeys, combo(kRestoreKey, kLeft + 170, rowY(1) + 2, 190));
+        on(kKeys, label(T(L"Chuyển Hook/IME", L"Switch hook/IME"), kLeft, rowY(1) + 4, 160));
+        on(kKeys, combo(kMechanismKey, kLeft + 170, rowY(1) + 1, 190));
+        on(kKeys, label(T(L"Trả từ về phím gốc", L"Restore typed keys"), kLeft, rowY(2) + 5, 160));
+        on(kKeys, combo(kRestoreKey, kLeft + 170, rowY(2) + 2, 190));
         const wchar_t* none = T(L"Không", L"None");
         for (int i = 0; i < kHotkeyCount; ++i)
             addItem(kHotkey, kHotkeys[i].modifiers ? kHotkeys[i].name : none);
+        for (int i = 0; i < kMechanismKeyCount; ++i)
+            addItem(kMechanismKey, kMechanismKeys[i].key ? kMechanismKeys[i].name : none);
         for (int i = 0; i < kRestoreKeyCount; ++i)
             addItem(kRestoreKey, kRestoreKeys[i].key ? kRestoreKeys[i].name : none);
 
         HWND h = on(kKeys, label(T(L"Phím chức năng, bấm cùng:", L"Function keys, together with:"), kLeft,
-                                 rowY(3) - 8, 200));
+                                 rowY(3) + 8, 200));
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
         const wchar_t* mods[] = {L"Ctrl", L"Shift", L"Alt", L"Win"};
         for (int i = 0; i < 4; ++i)
-            on(kKeys, check(mods[i], kModifier + i, kLeft + 210 + i * 76, rowY(3) - 10, 70));
+            on(kKeys, check(mods[i], kModifier + i, kLeft + 210 + i * 76, rowY(3) + 6, 70));
         for (int i = 0; i < 12; ++i)
-            on(kKeys, check(fnName(i), kFn + i, columnX(i / 6), rowY(4) - 4 + (i % 6) * kRow, i == 3 ? 104 : 250));
-        on(kKeys, combo(kF4Charset, kLeft + 106, rowY(4) - 6 + 3 * kRow, 164));
+            on(kKeys, check(fnName(i), kFn + i, columnX(i / 6), rowY(4) + 8 + (i % 6) * kRow, i == 3 ? 104 : 250));
+        on(kKeys, combo(kF4Charset, kLeft + 106, rowY(4) + 6 + 3 * kRow, 164));
         for (int i = 0; i < kCharsetCount; ++i) addItem(kF4Charset, kCharsets[i]);
     }
 
+    void showIme() {
+        bool installed = actions_.imeInstalled();
+        SetWindowTextW(item(kInstallIme), installed ? T(L"Cài lại", L"Reinstall") : T(L"Cài...", L"Install..."));
+        EnableWindow(item(kUninstallIme), installed);
+    }
+
+    void setupIme(bool install) {
+        std::wstring error = actions_.setupIme(hwnd_, install);
+        if (!install && !actions_.imeInstalled()) {
+            settings_.mechanism = 0;
+            select(kMechanism, 0);
+        }
+        showIme();
+        SetForegroundWindow(hwnd_);
+        if (!error.empty()) warn(error);
+        else if (install)
+            MessageBoxW(hwnd_, T(L"Đã cài IME. Chọn cơ chế \"IME của Windows\" rồi bấm Lưu để dùng.\n"
+                                 L"Ứng dụng đang mở có thể phải mở lại mới dùng được.",
+                                 L"The IME is installed. Choose the \"Windows IME\" mechanism and click Save.\n"
+                                 L"Apps that are already open may need to be restarted."),
+                        L"LTAKey", MB_ICONINFORMATION);
+    }
+
     void load() {
+        select(kMechanism, settings_.mechanism);
+        select(kMechanismKey, settings_.mechanismKey);
         select(kCharset, settings_.charset);
         select(kMethod, settings_.method);
         select(kHotkey, settings_.hotkey);
@@ -182,6 +223,8 @@ private:
         Settings s = settings_;
         s.charset = selected(kCharset);
         s.method = selected(kMethod);
+        s.mechanism = selected(kMechanism);
+        s.mechanismKey = selected(kMechanismKey);
         s.hotkey = selected(kHotkey);
         s.restoreKey = selected(kRestoreKey);
         s.f4Charset = selected(kF4Charset);
@@ -233,9 +276,12 @@ private:
                 return;
             case kColorV: return pickColor(settings_.colorV);
             case kColorE: return pickColor(settings_.colorE);
+            case kInstallIme: return setupIme(true);
+            case kUninstallIme: return setupIme(false);
             case kEditMacros: return actions_.editMacros();
             case kEditApps: return actions_.editApps();
             case kEditKeyMap: return actions_.editKeyMap();
+            case kSpelling: return actions_.checkSpelling();
             case kConverter: return actions_.openConverter();
             case kQuit: return actions_.quit();
         }
@@ -255,5 +301,5 @@ bool settingsWindowOpen() { return SettingsWindow::current != nullptr; }
 void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions) {
     if (SettingsWindow::current) return SettingsWindow::current->front();
     (new SettingsWindow(s, autostart, std::move(actions)))
-        ->open(instance, T(L"Cài đặt VietKey", L"VietKey settings"), 600, 460);
+        ->open(instance, T(L"Cài đặt LTAKey", L"LTAKey settings"), 600, 520);
 }

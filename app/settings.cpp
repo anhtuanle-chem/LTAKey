@@ -16,6 +16,13 @@ const Hotkey kHotkeys[] = {
 };
 const int kHotkeyCount = static_cast<int>(std::size(kHotkeys));
 
+const Hotkey kMechanismKeys[] = {
+    {L"-", 0, 0},
+    {L"Ctrl+Alt+M", MOD_CONTROL | MOD_ALT, 'M'},
+    {L"Ctrl+Shift+Alt+M", MOD_CONTROL | MOD_SHIFT | MOD_ALT, 'M'},
+};
+const int kMechanismKeyCount = static_cast<int>(std::size(kMechanismKeys));
+
 const Hotkey kRestoreKeys[] = {{L"-", 0, 0}, {L"Esc", 0, VK_ESCAPE}, {L"Pause", 0, VK_PAUSE}};
 const int kRestoreKeyCount = static_cast<int>(std::size(kRestoreKeys));
 
@@ -26,19 +33,20 @@ const int kMethodCount = static_cast<int>(std::size(kMethods));
 const wchar_t* const kCharsets[] = {
     L"Unicode", L"TCVN3 (ABC, font .VnTime)", L"VNI Windows (font VNI-Times)", L"VIQR", L"UTF-8 Literal",
     L"Unicode tổ hợp", L"Vietnamese locale CP 1258", L"NCR Decimal", L"NCR Hex", L"VISCII", L"VPS",
-    L"BK HCM 2", L"BK HCM 1", L"Vietware X", L"Vietware F", L"Unicode C String"};
+    L"BK HCM 2", L"BK HCM 1", L"Vietware X", L"Vietware F", L"Unicode C String", L"X UTF-8"};
 const int kCharsetCount = static_cast<int>(std::size(kCharsets));
 
 namespace {
 
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr wchar_t kSection[] = L"VietKey";
+constexpr wchar_t kSection[] = L"LTAKey";
 
 struct Field { const wchar_t* key; int Settings::*member; int max; };
 
 const Field kFields[] = {
     {L"Charset", &Settings::charset, kCharsetCount - 1},
     {L"InputMethod", &Settings::method, kMethodCount - 1},
+    {L"Mechanism", &Settings::mechanism, 1},
     {L"ModernTone", &Settings::modernTone, 1},
     {L"FreeMarking", &Settings::freeMarking, 1},
     {L"ForeignConsonants", &Settings::foreignConsonants, 1},
@@ -47,6 +55,7 @@ const Field kFields[] = {
     {L"StandardSend", &Settings::standardSend, 1},
     {L"SpellCheck", &Settings::spellCheck, 1},
     {L"AutoRestore", &Settings::autoRestore, 1},
+    {L"SpellHint", &Settings::spellHint, 1},
     {L"UsLayoutOnly", &Settings::usLayoutOnly, 1},
     {L"SuggestFix1", &Settings::suggestFix1, 1},
     {L"SuggestFix2", &Settings::suggestFix2, 1},
@@ -54,6 +63,7 @@ const Field kFields[] = {
     {L"MacrosWhenOff", &Settings::macrosWhenOff, 1},
     {L"MacroClipboard", &Settings::macroClipboard, 1},
     {L"Hotkey", &Settings::hotkey, kHotkeyCount - 1},
+    {L"MechanismKey", &Settings::mechanismKey, kMechanismKeyCount - 1},
     {L"RestoreKey", &Settings::restoreKey, kRestoreKeyCount - 1},
     {L"FnModifiers", &Settings::fnModifiers, 15},
     {L"FnKeys", &Settings::fnKeys, 0xFFF},
@@ -148,7 +158,7 @@ bool writeText(const std::wstring& target, const std::wstring& text) {
 bool autostartEnabled() {
     wchar_t value[32768];
     DWORD size = sizeof(value);
-    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"VietKey", RRF_RT_REG_SZ, nullptr, value,
+    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"LTAKey", RRF_RT_REG_SZ, nullptr, value,
                         &size) == ERROR_SUCCESS &&
            autostartCommand() == value;
 }
@@ -156,9 +166,9 @@ bool autostartEnabled() {
 bool setAutostart(bool on) {
     if (on) {
         std::wstring cmd = autostartCommand();
-        return RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"VietKey", REG_SZ, cmd.c_str(),
+        return RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"LTAKey", REG_SZ, cmd.c_str(),
                                static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
     }
-    LSTATUS r = RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"VietKey");
+    LSTATUS r = RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"LTAKey");
     return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
 }

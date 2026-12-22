@@ -1,4 +1,4 @@
-// Đọc/ghi cài đặt. settings.ini, macro.txt, apps.txt và keymap.txt nằm cạnh VietKey.exe.
+// Đọc/ghi cài đặt. settings.ini, macro.txt, apps.txt và keymap.txt nằm cạnh LTAKey.exe.
 #pragma once
 #include <string>
 
@@ -9,16 +9,19 @@ struct Settings {
     // Điều khiển
     int charset = 0;               // vk::Charset
     int method = 0;                // vk::InputMethod
+    int mechanism = 0;             // 0 hook bàn phím, 1 IME
     // Cơ bản
     int modernTone = 0, freeMarking = 1, foreignConsonants = 0, autoCapitalize = 0;
     int clipboardSend = 0;         // gửi chữ qua clipboard
     int standardSend = 1;          // gửi cả cụm phím một lượt
     int spellCheck = 1, autoRestore = 1;
+    int spellHint = 1;             // nhắc lỗi chính tả thường gặp khi gõ (cơ chế hook)
     int usLayoutOnly = 0;          // tắt khi bàn phím Windows không phải US
     int suggestFix1 = 1, suggestFix2 = 0;
     int macrosEnabled = 1, macrosWhenOff = 1, macroClipboard = 0;
     // Phím tắt
     int hotkey = 0;                // chỉ số trong kHotkeys
+    int mechanismKey = 0;          // chỉ số trong kMechanismKeys
     int restoreKey = 0;            // chỉ số trong kRestoreKeys
     int fnModifiers = 7;           // bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win
     int fnKeys = 0xFFF;            // bit i: phím F(i+1)
@@ -36,6 +39,8 @@ struct Settings {
 struct Hotkey { const wchar_t* name; unsigned modifiers; unsigned key; };
 extern const Hotkey kHotkeys[];          // key == 0 và modifiers != 0: chỉ bấm phím bổ trợ
 extern const int kHotkeyCount;
+extern const Hotkey kMechanismKeys[];
+extern const int kMechanismKeyCount;
 extern const Hotkey kRestoreKeys[];
 extern const int kRestoreKeyCount;
 extern const wchar_t* const kMethods[];
@@ -47,7 +52,7 @@ constexpr int kPopupPositionCount = 5;
 Settings loadSettings();
 bool saveSettings(const Settings& s);
 
-std::wstring dataPath(const wchar_t* name);      // file cạnh VietKey.exe
+std::wstring dataPath(const wchar_t* name);      // file cạnh LTAKey.exe
 std::wstring readText(const std::wstring& path); // UTF-8, trả về xuống dòng kiểu \r\n
 bool writeText(const std::wstring& path, const std::wstring& text);
 

@@ -1,4 +1,4 @@
-// Lớp nối giữa VietKey và ukengine (UniKey). Không để lộ header của ukengine ra ngoài.
+// Lớp nối giữa LTAKey và ukengine (UniKey). Không để lộ header của ukengine ra ngoài.
 #pragma once
 #include <array>
 #include <memory>
@@ -39,6 +39,7 @@ public:
     void setMethod(InputMethod m);
     void setUserKeyMap(const KeyMap& map);
     void setOptions(const EngineOptions& o);
+    bool escapes(char16_t ch) const;   // ch có thể bị thay thế bởi phím sau (\\ trong VIQR)
     Edit key(char16_t ch);
     Edit backspace();
     Edit restore();                  // trả từ đang gõ về đúng các phím đã bấm

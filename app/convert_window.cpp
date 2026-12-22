@@ -1,6 +1,10 @@
 #include "convert_window.h"
 
+#include <commdlg.h>
+
 #include <cwctype>
+#include <fstream>
+#include <iterator>
 #include <utility>
 
 #include "charset_out.h"
@@ -58,6 +62,44 @@ std::wstring removeMarks(const std::wstring& s) {
 std::u16string to16(const std::wstring& s) { return {s.begin(), s.end()}; }
 std::wstring toW(const std::u16string& s) { return {s.begin(), s.end()}; }
 
+// Bảng mã mà mỗi ký tự là một byte trong file
+bool byteCharset(vk::Charset c) {
+    switch (c) {
+        case vk::Charset::Unicode: case vk::Charset::Compound: case vk::Charset::Viqr: case vk::Charset::NcrDecimal:
+        case vk::Charset::NcrHex: case vk::Charset::CString: return false;
+        default: return true;
+    }
+}
+
+std::wstring fromBytes(const std::string& s, UINT page, DWORD flags) {
+    std::wstring out(MultiByteToWideChar(page, flags, s.data(), static_cast<int>(s.size()), nullptr, 0), L'\0');
+    MultiByteToWideChar(page, flags, s.data(), static_cast<int>(s.size()), out.data(), static_cast<int>(out.size()));
+    return out;
+}
+
+std::wstring decodeFile(const std::string& raw, vk::Charset from) {
+    if (raw.size() >= 2 && raw[0] == '\xFF' && raw[1] == '\xFE') {
+        std::wstring s((raw.size() - 2) / 2, L'\0');
+        memcpy(s.data(), raw.data() + 2, s.size() * 2);
+        return s;
+    }
+    if (raw.rfind("\xEF\xBB\xBF", 0) == 0) return fromBytes(raw.substr(3), CP_UTF8, 0);
+    // "UTF-8 Literal" nghĩa là lấy từng byte của UTF-8, nên không giải mã trước
+    if (from != vk::Charset::Utf8 && from != vk::Charset::XUtf8) {
+        std::wstring s = fromBytes(raw, CP_UTF8, MB_ERR_INVALID_CHARS);
+        if (!s.empty()) return s;
+    }
+    return fromBytes(raw, from == vk::Charset::Cp1258 ? 1258 : 1252, 0);
+}
+
+std::string encodeFile(const std::wstring& s, vk::Charset to) {
+    const bool bytes = byteCharset(to);
+    const UINT page = !bytes ? CP_UTF8 : to == vk::Charset::Cp1258 ? 1258 : 1252;
+    std::string out(WideCharToMultiByte(page, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr), '\0');
+    WideCharToMultiByte(page, 0, s.data(), static_cast<int>(s.size()), out.data(), static_cast<int>(out.size()), nullptr, nullptr);
+    return bytes ? out : "\xEF\xBB\xBF" + out;
+}
+
 class ConvertWindow : public Dialog {
 public:
     ConvertWindow(int from, int to, std::function<void(int, int)> remember)
@@ -66,7 +108,7 @@ public:
     static ConvertWindow* current;
 
 private:
-    enum { kFrom = 100, kTo, kSwap, kCase, kPlain, kInput, kOutput, kConvert, kCopy, kClipboard };
+    enum { kFrom = 100, kTo, kSwap, kCase, kPlain, kInput, kOutput, kConvert, kCopy, kClipboard, kFile };
 
     void build() override {
         label(T(L"Từ bảng mã", L"From"), 16, 20, 80);
@@ -94,7 +136,8 @@ private:
         label(T(L"Kết quả", L"Result"), 16, 252, 300);
         SendMessageW(add(L"EDIT", L"", edit | ES_READONLY, kOutput, 16, 274, 568, 130, WS_EX_CLIENTEDGE),
                      EM_SETLIMITTEXT, 0, 0);
-        button(T(L"Chuyển clipboard", L"Convert clipboard"), kClipboard, 16, 418, 140);
+        button(T(L"Chuyển clipboard", L"Convert clipboard"), kClipboard, 16, 418, 132);
+        button(T(L"Chuyển file...", L"Convert file..."), kFile, 156, 418, 112);
         button(T(L"Chuyển", L"Convert"), kConvert, 280, 418, 92, true);
         button(T(L"Chép kết quả", L"Copy result"), kCopy, 380, 418, 104);
         button(T(L"Đóng", L"Close"), IDCANCEL, 492, 418, 92);
@@ -108,6 +151,47 @@ private:
         return toW(vk::encode(to16(s), static_cast<vk::Charset>(selected(kTo))));
     }
 
+    bool pickFile(bool save, std::wstring& path) {
+        wchar_t buffer[MAX_PATH] = L"";
+        wcsncpy_s(buffer, path.c_str(), _TRUNCATE);
+        OPENFILENAMEW o{sizeof(o)};
+        o.hwndOwner = hwnd_;
+        o.lpstrFilter = L"*.txt\0*.txt\0*.*\0*.*\0";
+        o.lpstrFile = buffer;
+        o.nMaxFile = static_cast<DWORD>(std::size(buffer));
+        o.Flags = OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
+        if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o))) return false;
+        path = buffer;
+        return true;
+    }
+
+    void convertFile() {
+        std::wstring path;
+        if (!pickFile(false, path)) return;
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+        if (size < 0) return warn(T(L"Không mở được file này.", L"Could not open this file."));
+        if (size > 50 * 1024 * 1024) return warn(T(L"File quá lớn, tối đa 50 MB.", L"The file is too large (50 MB at most)."));
+        std::string raw(static_cast<size_t>(size), '\0');
+        in.seekg(0);
+        in.read(raw.data(), size);
+        in.close();
+        if (raw.find('\0') != std::string::npos && raw.compare(0, 2, "\xFF\xFE") != 0)
+            return warn(T(L"Đây không phải file văn bản thuần (.txt). File Word hãy chép chữ rồi dùng \"Chuyển clipboard\".",
+                          L"This is not a plain text file. For Word files, copy the text and use \"Convert clipboard\"."));
+        const std::wstring result = convert(decodeFile(raw, static_cast<vk::Charset>(selected(kFrom))));
+        size_t dot = path.find_last_of(L'.'), slash = path.find_last_of(L'\\');
+        if (dot == std::wstring::npos || (slash != std::wstring::npos && dot < slash)) dot = path.size();
+        path.insert(dot, L"_moi");   // không ghi đè file gốc
+        if (!pickFile(true, path)) return;
+        const std::string out = encodeFile(result, static_cast<vk::Charset>(selected(kTo)));
+        std::ofstream file(path, std::ios::binary);
+        file.write(out.data(), static_cast<std::streamsize>(out.size()));
+        file.close();
+        if (!file) return warn(T(L"Không ghi được file.", L"Could not write the file."));
+        MessageBoxW(hwnd_, (std::wstring(T(L"Đã lưu: ", L"Saved: ")) + path).c_str(), T(L"Chuyển mã", L"Converter"), MB_ICONINFORMATION);
+    }
+
     void command(int id, int) override {
         switch (id) {
             case IDCANCEL: return close();
@@ -115,6 +199,7 @@ private:
             case kConvert:
                 SetWindowTextW(item(kOutput), convert(text(kInput)).c_str());
                 return;
+            case kFile: return convertFile();
             case kSwap: {
                 int from = selected(kFrom);
                 select(kFrom, selected(kTo));

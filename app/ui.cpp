@@ -9,7 +9,7 @@
 namespace {
 bool g_english = false;
 std::vector<Dialog*> g_dialogs;
-constexpr wchar_t kClass[] = L"VietKeyDialog";
+constexpr wchar_t kClass[] = L"LTAKeyDialog";
 }  // namespace
 
 void setEnglishUi(bool on) { g_english = on; }
@@ -64,7 +64,7 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    static const HICON icon = makeLetterIcon(L'V', RGB(0xC8, 0x28, 0x3C), 32);
+    static const HICON icon = makeLetterIcon(L'L', RGB(0xC8, 0x28, 0x3C), 32);
     wc.hIcon = icon;
     wc.lpszClassName = kClass;
     RegisterClassW(&wc);   // lần gọi sau thất bại vô hại vì lớp đã có
@@ -134,7 +134,7 @@ std::wstring Dialog::text(int id) const {
     return s;
 }
 
-void Dialog::warn(const std::wstring& message) { MessageBoxW(hwnd_, message.c_str(), L"VietKey", MB_ICONWARNING); }
+void Dialog::warn(const std::wstring& message) { MessageBoxW(hwnd_, message.c_str(), L"LTAKey", MB_ICONWARNING); }
 
 LRESULT CALLBACK Dialog::proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_NCCREATE) {

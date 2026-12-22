@@ -73,6 +73,7 @@ struct VietEngine::Impl {
     int backs = 0, size = 0;
     UkOutputType type = UkCharOutput;
     KeyMap userKeys{};
+    bool viqr = false;
 
     Edit result(int changed) const {
         if (!changed) return {0, u"", true};
@@ -105,6 +106,7 @@ VietEngine::~VietEngine() = default;
 
 void VietEngine::setMethod(InputMethod m) {
     UkInputProcessor& input = impl_->shared.input;
+    impl_->viqr = m == InputMethod::Viqr;
     if (m == InputMethod::TelexVni) {
         int telex[256], vni[256];
         input.setIM(UkVni);
@@ -133,6 +135,8 @@ void VietEngine::setMethod(InputMethod m) {
     input.setIM(im);
     reset();
 }
+
+bool VietEngine::escapes(char16_t ch) const { return impl_->viqr && ch == u'\\'; }
 
 void VietEngine::setUserKeyMap(const KeyMap& map) { impl_->userKeys = map; }
 

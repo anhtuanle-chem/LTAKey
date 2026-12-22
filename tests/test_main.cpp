@@ -4,6 +4,8 @@
 
 #include "app_rules.h"
 #include "composer.h"
+#include "inline_text.h"
+#include "spelling.h"
 
 namespace {
 int failures = 0, total = 0;
@@ -139,9 +141,89 @@ void testNewOptions() {
     expect(vk::encode(u"ế", vk::Charset::Cp1258) == u"\u00EA\u0301", "CP1258");
     expect(vk::encode(u"ế", vk::Charset::Viqr) == u"e^'", "VIQR");
 }
+// Cơ chế IME phải cho ra đúng chữ như cơ chế hook khi gõ liền tới
+void testInline() {
+    std::istringstream macros("vn||Viet Nam\n\\=||xx\n");
+    vk::Composer hook, inner;
+    hook.loadMacros(macros);
+    macros.clear();
+    macros.seekg(0);
+    inner.loadMacros(macros);
+    const std::string keys = "aaeeoouuiiwwddsfrxjzntghcvn129.,?!([\\= \n  ";
+    unsigned seed = 7;
+    for (int round = 0; round < 3000; ++round) {
+        for (vk::Composer* c : {&hook, &inner}) {
+            c->engine.setMethod(static_cast<vk::InputMethod>(round % vk::kInputMethodCount));
+            c->charset = static_cast<vk::Charset>(round % vk::kCharsetTotal);
+            c->autoCapitalize = round % 2 != 0;
+            c->reset();
+        }
+        vk::InlineText text(inner);
+        std::u16string a, b, composing;
+        std::string typed;
+        for (int i = 0; i < 30; ++i) {
+            seed = seed * 1103515245 + 12345;
+            char16_t ch = keys[(seed >> 16) % keys.size()];
+            typed += static_cast<char>(ch);
+            vk::Edit e = ch == u'\n' ? hook.delimiter(true) : hook.key(ch);
+            if (!e.passThrough) {
+                a.erase(a.size() - std::min(a.size(), e.backspaces));
+                a += e.insert;
+            }
+            if (e.passThrough || ch == u'\n') a += ch;
+            vk::InlineText::Step s = ch == u'\n' ? text.delimiter(true) : text.key(ch);
+            if (s.eat || s.end) composing = s.text;
+            if (s.end) { b += composing; composing.clear(); }
+            if (!s.eat) b += ch;
+        }
+        ++total;
+        if (a != b + composing) {
+            ++failures;
+            if (failures < 8) std::printf("FAIL ime [%s]\n  hook %s\n  ime  %s\n", typed.c_str(), utf8(a).c_str(), utf8(b + composing).c_str());
+        }
+    }
+}
+
+void testSpelling() {
+    vk::Speller s;
+    // Mọi từ trong đoạn đúng này phải được chấp nhận
+    const char16_t* good[] = {
+        u"Tất cả mọi người sinh ra đều có quyền bình đẳng. Tạo hoá cho họ những quyền không ai có thể xâm phạm được; trong "
+        u"những quyền ấy, có quyền được sống, quyền tự do và quyền mưu cầu hạnh phúc.",
+        u"Trăm năm trong cõi người ta, chữ tài chữ mệnh khéo là ghét nhau. Trải qua một cuộc bể dâu, những điều trông thấy mà "
+        u"đau đớn lòng.",
+        u"quốc quýt quỳnh quẻ quở quăng giếng giặt gìn giữa giường nghiêng ngoằn ngoèo khuỷu tay khuya khoắt nguệch ngoạc "
+        u"tuềnh toàng xoèn xoẹt yểu điệu yếm ỷ lại ý kiến kỹ lý mỹ tỷ thuở huơ quyển thuyết xuýt xoa boong oóc hươu rượu "
+        u"Đắk Lắk Nguyễn Huệ Huế Hoà Hòa thuỷ thủy ngoáy loay hoay chuếnh ưỡn ẹo ghế ghi nghề kẻ cô"};
+    for (const char16_t* text : good)
+        for (const vk::SpellIssue& i : s.check(text)) {
+            expect(false, "bao nham tu dung");
+            std::printf("  [%s]\n", utf8(std::u16string(text).substr(i.pos, i.length)).c_str());
+        }
+    auto first = [&](const char16_t* text) {
+        auto v = s.check(text);
+        return v.size() == 1 ? v[0].suggestion : std::u16string(u"?") + static_cast<char16_t>(u'0' + v.size());
+    };
+    expect(first(u"nghành y") == u"ngành", "nghanh");
+    expect(first(u"Gê gớm") == u"Ghê", "ge");
+    expect(first(u"Sử lý ảnh") == u"Xử lý", "su ly");
+    expect(first(u"BỔ XUNG") == u"BỔ SUNG", "viet hoa ca cum");
+    expect(first(u"viêt") == u"", "thieu dau");
+    expect(first(u"tiêngs") == u"", "sai cau tao");
+    expect(s.check(u"Windows file_viêt.txt hello x2ế https://a.vn").empty(), "bo qua ma va tieng Anh");
+    std::u16string wrong, right;
+    expect(s.checkTail(u"mình đã sử lý ", wrong, right) && wrong == u"sử lý" && right == u"xử lý", "nhac khi go");
+    expect(!s.checkTail(u"sử lý xong ", wrong, right), "chi xet cuoi doan");
+    expect(s.setUserWords(u"ko = không\r\nnghành = nghành") == 0, "tu cua toi");
+    expect(first(u"Ko biết") == u"Không" && s.check(u"nghành").empty(), "dung tu cua toi");
+    expect(s.setUserWords(u"a = b\nsai") == 2, "bao dong sai tu dien");
+}
+
 }  // namespace
 
 int main() {
+    testSpelling();
+    testInline();
     testAppRules();
     testNewOptions();
     vk::Composer c;

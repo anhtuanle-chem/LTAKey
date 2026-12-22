@@ -4,7 +4,7 @@
 
 #include "viet_engine.h"
 
-constexpr ULONG_PTR kSelfTag = 0x564B4559;   // đánh dấu phím do chính VietKey gửi
+constexpr ULONG_PTR kSelfTag = 0x564B4559;   // đánh dấu phím do chính LTAKey gửi
 
 enum class SendMode { Batch, Single, Clipboard };
 

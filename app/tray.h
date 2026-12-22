@@ -22,3 +22,4 @@ private:
 
 // position: 0 dưới phải, 1 dưới trái, 2 trên phải, 3 giữa màn hình, 4 cạnh con trỏ chuột
 void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, int position);
+void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position);   // vài từ, vd. lời nhắc

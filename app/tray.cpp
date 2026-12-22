@@ -4,11 +4,12 @@
 
 namespace {
 HWND g_popup;
-wchar_t g_letter;
+std::wstring g_text;
 COLORREF g_color;
 
-void drawLetter(HDC dc, const RECT& r, wchar_t letter, COLORREF color) {
+void drawText(HDC dc, const RECT& r, const std::wstring& text, COLORREF color) {
     int size = r.bottom - r.top;
+    if (text.size() > 1) size = size * 6 / 10;
     HBRUSH brush = CreateSolidBrush(color);
     FillRect(dc, &r, brush);
     DeleteObject(brush);
@@ -19,7 +20,7 @@ void drawLetter(HDC dc, const RECT& r, wchar_t letter, COLORREF color) {
     int light = (GetRValue(color) * 3 + GetGValue(color) * 6 + GetBValue(color)) / 10;
     SetTextColor(dc, light > 160 ? RGB(0, 0, 0) : RGB(255, 255, 255));
     RECT t = r;
-    DrawTextW(dc, &letter, 1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
     DeleteObject(font);
 }
@@ -30,7 +31,7 @@ LRESULT CALLBACK popupProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT r;
         GetClientRect(hwnd, &r);
-        drawLetter(dc, r, g_letter, g_color);
+        drawText(dc, r, g_text, g_color);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -58,7 +59,7 @@ HICON makeLetterIcon(wchar_t letter, COLORREF color, int size) {
     if (image && mask) {
         HGDIOBJ old = SelectObject(dc, image);
         RECT r{0, 0, size, size};
-        drawLetter(dc, r, letter, color);
+        drawText(dc, r, std::wstring(1, letter), color);
         GdiFlush();
         HRGN shape = CreateRoundRectRgn(0, 0, size + 1, size + 1, size / 3, size / 3);
         for (int y = 0; y < size; ++y)
@@ -113,17 +114,21 @@ void Tray::notify(const std::wstring& text) {
     d.uID = 1;
     d.uFlags = NIF_INFO;
     d.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
-    wcscpy_s(d.szInfoTitle, L"VietKey");
+    wcscpy_s(d.szInfoTitle, L"LTAKey");
     wcsncpy_s(d.szInfo, text.c_str(), _TRUNCATE);
     Shell_NotifyIconW(NIM_MODIFY, &d);
 }
 
 void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, int position) {
+    showTextPopup(instance, vietnamese ? L"V" : L"E", color, position);
+}
+
+void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position) {
     if (!g_popup) {
         WNDCLASSW wc{};
         wc.lpfnWndProc = popupProc;
         wc.hInstance = instance;
-        wc.lpszClassName = L"VietKeyPopup";
+        wc.lpszClassName = L"LTAKeyPopup";
         RegisterClassW(&wc);
         g_popup = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED |
                                       WS_EX_TRANSPARENT, wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, nullptr,
@@ -131,7 +136,7 @@ void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, int posi
         if (!g_popup) return;
         SetLayeredWindowAttributes(g_popup, 0, 230, LWA_ALPHA);
     }
-    g_letter = vietnamese ? L'V' : L'E';
+    g_text = text;
     g_color = color;
 
     POINT mouse;
@@ -143,14 +148,19 @@ void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, int posi
     GetMonitorInfoW(monitor, &mi);
     const RECT& w = mi.rcWork;
     int size = MulDiv(56, static_cast<int>(GetDpiForSystem()), 96), gap = size / 3;
-    int x = w.right - size - gap, y = w.bottom - size - gap;
+    int width = size;
+    if (text.size() > 1) {
+        size = size * 2 / 3;
+        width = size + static_cast<int>(text.size()) * size * 3 / 10;
+    }
+    int x = w.right - width - gap, y = w.bottom - size - gap;
     if (position == 1) x = w.left + gap;
     if (position == 2) y = w.top + gap;
-    if (position == 3) { x = (w.left + w.right - size) / 2; y = (w.top + w.bottom - size) / 2; }
+    if (position == 3) { x = (w.left + w.right - width) / 2; y = (w.top + w.bottom - size) / 2; }
     if (position == 4) { x = mouse.x + gap; y = mouse.y + gap; }
-    HRGN shape = CreateRoundRectRgn(0, 0, size + 1, size + 1, size / 4, size / 4);
+    HRGN shape = CreateRoundRectRgn(0, 0, width + 1, size + 1, size / 4, size / 4);
     SetWindowRgn(g_popup, shape, FALSE);   // Windows giữ và tự huỷ shape
-    SetWindowPos(g_popup, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(g_popup, HWND_TOPMOST, x, y, width, size, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(g_popup, nullptr, TRUE);
-    SetTimer(g_popup, 1, 800, nullptr);
+    SetTimer(g_popup, 1, text.size() > 1 ? 2500 : 800, nullptr);
 }

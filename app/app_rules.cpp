@@ -6,7 +6,7 @@
 
 const wchar_t* const kCharsetKeys[] = {
     L"unicode", L"tcvn3", L"vni", L"viqr", L"utf8", L"tohop", L"cp1258", L"ncr", L"ncrhex",
-    L"viscii", L"vps", L"bkhcm2", L"bkhcm1", L"vietwarex", L"vietwaref", L"cstring"};
+    L"viscii", L"vps", L"bkhcm2", L"bkhcm1", L"vietwarex", L"vietwaref", L"cstring", L"xutf8"};
 const int kCharsetKeyCount = static_cast<int>(std::size(kCharsetKeys));
 const wchar_t* const kMethodKeys[] = {
     L"telex", L"telex[]", L"telexdongian", L"vni", L"viqr", L"telexvni", L"tudinhnghia"};
@@ -16,6 +16,7 @@ namespace {
 
 const wchar_t* const kSendKeys[] = {L"batch", L"single", L"clipboard"};
 const wchar_t* const kOffOn[] = {L"off", L"on"};
+const wchar_t* const kEngineKeys[] = {L"hook"};
 
 int indexOf(const std::wstring& value, const wchar_t* const* keys, int count) {
     for (int i = 0; i < count; ++i)
@@ -36,6 +37,7 @@ bool parseItem(const std::wstring& item, AppRule& r) {
     if (key == L"method") { field = &r.method; index = indexOf(value, kMethodKeys, kMethodKeyCount); }
     if (key == L"macro") { field = &r.macros; index = indexOf(value, kOffOn, 2); }
     if (key == L"send") { field = &r.send; index = indexOf(value, kSendKeys, 3); }
+    if (key == L"engine") { field = &r.engine; index = indexOf(value, kEngineKeys, 1); }
     if (!field || index < 0) return false;
     *field = index;
     return true;
@@ -66,6 +68,13 @@ void AppRules::setMode(const std::wstring& exe, AppMode m) {
     if (rules_[key].empty()) rules_.erase(key);
 }
 
+void AppRules::set(const std::wstring& exe, const AppRule& rule) {
+    std::wstring key = normalize(exe);
+    if (key.empty()) return;
+    if (rule.empty()) rules_.erase(key);
+    else rules_[key] = rule;
+}
+
 std::wstring AppRules::serialize() const {
     std::wstring out;
     for (const auto& [name, r] : rules_) {
@@ -75,6 +84,7 @@ std::wstring AppRules::serialize() const {
         if (r.method >= 0) out += std::wstring(L" method=") + kMethodKeys[r.method];
         if (r.macros >= 0) out += std::wstring(L" macro=") + kOffOn[r.macros];
         if (r.send >= 0) out += std::wstring(L" send=") + kSendKeys[r.send];
+        if (r.engine >= 0) out += std::wstring(L" engine=") + kEngineKeys[r.engine];
         out += L"\r\n";
     }
     return out;

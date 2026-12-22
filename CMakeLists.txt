@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(VietKey LANGUAGES CXX)
+project(LTAKey LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,8 @@ if(MSVC)
   target_compile_definitions(ukengine PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
 endif()
 
-add_library(engine STATIC engine/viet_engine.cpp engine/composer.cpp engine/charset_out.cpp)
+add_library(engine STATIC engine/viet_engine.cpp engine/composer.cpp engine/charset_out.cpp
+            engine/inline_text.cpp engine/spelling.cpp)
 target_include_directories(engine PUBLIC engine)
 target_link_libraries(engine PRIVATE ukengine)
 
@@ -29,13 +30,29 @@ enable_testing()
 add_test(NAME engine COMMAND engine_tests)
 
 if(WIN32)
-  add_executable(VietKey WIN32 app/main.cpp app/settings.cpp app/settings_window.cpp
-                 app/app_rules.cpp app/ui.cpp app/output.cpp app/tray.cpp app/convert_window.cpp
-                 app/VietKey.manifest)
-  target_compile_definitions(VietKey PRIVATE UNICODE _UNICODE)
-  target_link_libraries(VietKey PRIVATE engine user32 gdi32 shell32 advapi32 comctl32 comdlg32 normaliz)
-  add_custom_command(TARGET VietKey POST_BUILD
+  # DLL IME. Ứng dụng 32-bit cần bản 32-bit, xem build.ps1
+  if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(VK_BITS 64)
+  else()
+    set(VK_BITS 32)
+  endif()
+  add_library(LTAKeyIme SHARED ime/text_service.cpp ime/LTAKeyIme.def)
+  set_target_properties(LTAKeyIme PROPERTIES OUTPUT_NAME LTAKeyIme${VK_BITS})
+  target_compile_definitions(LTAKeyIme PRIVATE UNICODE _UNICODE)
+  target_link_libraries(LTAKeyIme PRIVATE engine user32 advapi32 ole32 oleaut32 uuid)
+  add_executable(ime_tests tests/ime_test.cpp)
+  target_include_directories(ime_tests PRIVATE ime)
+  target_compile_definitions(ime_tests PRIVATE UNICODE _UNICODE)
+  target_link_libraries(ime_tests PRIVATE user32 advapi32 ole32 uuid)
+
+  add_executable(LTAKey WIN32 app/main.cpp app/settings.cpp app/settings_window.cpp
+                 app/app_rules.cpp app/ui.cpp app/output.cpp app/tray.cpp app/convert_window.cpp app/ime_control.cpp
+                 app/apps_window.cpp app/spell_window.cpp
+                 app/LTAKey.manifest)
+  target_compile_definitions(LTAKey PRIVATE UNICODE _UNICODE)
+  target_link_libraries(LTAKey PRIVATE engine user32 gdi32 shell32 advapi32 comctl32 comdlg32 normaliz ole32 uuid)
+  add_custom_command(TARGET LTAKey POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR}/macro.txt
-            -DDEST=$<TARGET_FILE_DIR:VietKey>/macro.txt
+            -DDEST=$<TARGET_FILE_DIR:LTAKey>/macro.txt
             -P ${CMAKE_SOURCE_DIR}/cmake/seed_macro.cmake)
 endif()
