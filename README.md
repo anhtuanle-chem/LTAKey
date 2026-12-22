@@ -11,6 +11,7 @@ Cần Visual Studio với "Desktop development with C++".
     powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 Chạy `build\Release\LTAKey.exe`. Alt+Z hoặc bấm biểu tượng khay để bật/tắt.
+Mở LTAKey thì bảng điều khiển hiện ra (bỏ được trong tab Hệ thống); khi Windows tự mở (`--startup`) thì chỉ có biểu tượng khay.
 Bấm chuột phải vào biểu tượng, chọn "Cài đặt..." (hoặc mở LTAKey.exe lần nữa) để đổi cài đặt.
 Cài đặt lưu trong `settings.ini`, `macro.txt`, `apps.txt` và `keymap.txt` cạnh `LTAKey.exe`.
 Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem tab "Phím tắt".

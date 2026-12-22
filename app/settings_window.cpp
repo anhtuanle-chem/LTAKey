@@ -40,7 +40,7 @@ const CheckItem kChecks[] = {
     {kBasic, 1, 8, L"Dùng clipboard khi gõ tắt", L"Use clipboard for macros", &Settings::macroClipboard},
     {kSystem, 0, 1, L"Chạy với quyền admin", L"Run as administrator", &Settings::runAsAdmin},
     {kSystem, 0, 2, L"Bật tiếng Việt khi mở LTAKey", L"Start in Vietnamese mode", &Settings::startVietnamese},
-    {kSystem, 0, 3, L"Hiện cửa sổ này khi khởi động", L"Show this window on start", &Settings::showSettingsOnStart},
+    {kSystem, 0, 3, L"Hiện cửa sổ này khi mở LTAKey", L"Show this window when opened", &Settings::showSettingsOnStart},
     {kSystem, 0, 4, L"Âm thanh khi chuyển chế độ", L"Sound when switching mode", &Settings::sound},
     {kSystem, 0, 5, L"Hiện thông báo", L"Show notifications", &Settings::notify},
     {kSystem, 0, 6, L"Hiện V/E khi chuyển:", L"Show V/E popup:", &Settings::popup},
@@ -324,5 +324,5 @@ bool settingsWindowOpen() { return SettingsWindow::current != nullptr; }
 void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions) {
     if (SettingsWindow::current) return SettingsWindow::current->front();
     (new SettingsWindow(s, autostart, std::move(actions)))
-        ->open(instance, T(L"Cài đặt LTAKey", L"LTAKey settings"), 600, 520);
+        ->open(instance, T(L"LTAKey - Bảng điều khiển", L"LTAKey - Control panel"), 600, 520);
 }

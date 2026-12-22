@@ -91,7 +91,15 @@ std::wstring exePath() {
     return std::wstring(path, n);
 }
 
-std::wstring autostartCommand() { return L"\"" + exePath() + L"\""; }
+std::wstring oldAutostartCommand() { return L"\"" + exePath() + L"\""; }
+std::wstring autostartCommand() { return oldAutostartCommand() + L" " + kStartupArg; }
+
+std::wstring readAutostart() {
+    wchar_t value[32768];
+    DWORD size = sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"LTAKey", RRF_RT_REG_SZ, nullptr, value, &size) == ERROR_SUCCESS
+               ? value : L"";
+}
 
 }  // namespace
 
@@ -156,11 +164,12 @@ bool writeText(const std::wstring& target, const std::wstring& text) {
 }
 
 bool autostartEnabled() {
-    wchar_t value[32768];
-    DWORD size = sizeof(value);
-    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"LTAKey", RRF_RT_REG_SZ, nullptr, value,
-                        &size) == ERROR_SUCCESS &&
-           autostartCommand() == value;
+    const std::wstring value = readAutostart();
+    return value == autostartCommand() || value == oldAutostartCommand();
+}
+
+void upgradeAutostart() {
+    if (readAutostart() == oldAutostartCommand()) setAutostart(true);
 }
 
 bool setAutostart(bool on) {

@@ -27,7 +27,8 @@ struct Settings {
     int fnKeys = 0xFFF;            // bit i: phím F(i+1)
     int f4Charset = 3;
     // Hệ thống
-    int startVietnamese = 1, runAsAdmin = 0, showSettingsOnStart = 0;
+    int startVietnamese = 1, runAsAdmin = 0;
+    int showSettingsOnStart = 1;   // chỉ khi người dùng tự mở, không phải khi Windows tự mở
     int sound = 0, notify = 1, popup = 1, popupPosition = 0;
     int englishUi = 0;
     int rememberPerApp = 0, specialCases = 1, gameMode = 0;
@@ -56,5 +57,7 @@ std::wstring dataPath(const wchar_t* name);      // file cạnh LTAKey.exe
 std::wstring readText(const std::wstring& path); // UTF-8, trả về xuống dòng kiểu \r\n
 bool writeText(const std::wstring& path, const std::wstring& text);
 
+constexpr wchar_t kStartupArg[] = L"--startup";   // Windows tự mở lúc đăng nhập: chỉ hiện ở khay
 bool autostartEnabled();
+void upgradeAutostart();                         // bản cũ ghi lệnh không có kStartupArg
 bool setAutostart(bool on);

@@ -44,7 +44,7 @@ Name: "{userprograms}\LTAKey"; Filename: "{app}\LTAKey.exe"
 Name: "{userdesktop}\LTAKey"; Filename: "{app}\LTAKey.exe"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LTAKey"; ValueData: """{app}\LTAKey.exe"""; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LTAKey"; ValueData: """{app}\LTAKey.exe"" --startup"; Tasks: autostart
 
 [Run]
 Filename: "{app}\LTAKey.exe"; Parameters: "--setup-ime"; StatusMsg: "Đang cài IME, hãy đồng ý khi Windows hỏi..."; Tasks: ime
@@ -91,7 +91,7 @@ var
 begin
   if Step = usUninstall then begin
     if RegQueryStringValue(HKCU, RunKey, 'LTAKey', Value) and
-       (CompareText(Value, '"' + ExpandConstant('{app}\LTAKey.exe') + '"') = 0) then
+       (Pos(Lowercase('"' + ExpandConstant('{app}\LTAKey.exe') + '"'), Lowercase(Value)) = 1) then
       RegDeleteValue(HKCU, RunKey, 'LTAKey');
     if UninstallSilent then exit;
     if RegKeyExists(HKLM64, ImeKey) and

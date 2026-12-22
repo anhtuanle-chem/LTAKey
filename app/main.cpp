@@ -828,12 +828,13 @@ bool isElevated() {
 }
 
 // Mở lại chính mình bằng quyền admin (Windows sẽ hỏi). false nếu người dùng từ chối.
-bool relaunchElevated() {
+bool relaunchElevated(const wchar_t* args) {
     wchar_t path[32768];
     GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
     SHELLEXECUTEINFOW info{sizeof(info)};
     info.lpVerb = L"runas";
     info.lpFile = path;
+    info.lpParameters = args;
     info.nShow = SW_SHOWNORMAL;
     return ShellExecuteExW(&info) != FALSE;
 }
@@ -856,10 +857,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
         return !error.empty();
     }
 
+    const bool byWindows = !wcscmp(args, kStartupArg);
     const wchar_t* mutexName = L"LTAKey.SingleInstance";
     HANDLE mutex = CreateMutexW(nullptr, TRUE, mutexName);
     // ACCESS_DENIED: bản đang chạy có quyền admin còn bản này thì không
     if (GetLastError() == ERROR_ALREADY_EXISTS || (!mutex && GetLastError() == ERROR_ACCESS_DENIED)) {
+        if (byWindows) return 0;
         // Mở lần nữa: hiện cửa sổ cài đặt của bản đang chạy
         HWND running = FindWindowW(L"LTAKeyWindow", nullptr);
         DWORD pid = 0;
@@ -873,7 +876,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     g_settings = loadSettings();
     if (g_settings.runAsAdmin && !isElevated()) {
         if (mutex) CloseHandle(mutex);   // nhường chỗ cho bản quyền admin
-        if (relaunchElevated()) return 0;
+        if (relaunchElevated(args)) return 0;
         mutex = CreateMutexW(nullptr, TRUE, mutexName);
     }
     setEnglishUi(g_settings.englishUi);
@@ -912,13 +915,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
         // Không dùng thông báo của Windows: chế độ Không làm phiền sẽ giấu mất
         showTextPopup(g_instance, T(L"IME đang cài là bản cũ. Bấm vào đây để cập nhật.", L"The installed IME is outdated. Click here to update."),
                       RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition, g_window, kMenuUpdateIme);
+    } else if (g_settings.notify && !byWindows && !g_settings.showSettingsOnStart) {
+        // Người dùng vừa tự mở: báo là đã chạy, vì biểu tượng khay có thể bị Windows giấu trong mục ^
+        showTextPopup(g_instance, T(L"LTAKey đang chạy ở khay hệ thống.", L"LTAKey is running in the system tray."),
+                      RGB(0x20, 0x70, 0x40), g_settings.popupPosition);
     }
+    upgradeAutostart();
     foregroundChanged(GetForegroundWindow());
     registerKey(kHotkeyToggle, kHotkeys[g_settings.hotkey]);
     registerKey(kHotkeyMechanism, kMechanismKeys[g_settings.mechanismKey]);
     registerFnKeys(g_settings);
     updateGameTimer();
-    if (g_settings.showSettingsOnStart) openSettings();
+    if (g_settings.showSettingsOnStart && !byWindows) openSettings();
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

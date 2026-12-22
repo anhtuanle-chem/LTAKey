@@ -1,7 +1,7 @@
 ﻿LTAKey - bộ gõ tiếng Việt cho Windows 10/11 (64-bit)
 
 BẮT ĐẦU
-- Chạy LTAKey.exe. Biểu tượng chữ V hoặc E hiện ở khay hệ thống (có thể nằm trong mục ^).
+- Chạy LTAKey.exe, bảng điều khiển sẽ hiện ra. Đóng bảng này thì LTAKey vẫn chạy. Biểu tượng chữ V hoặc E hiện ở khay hệ thống (có thể nằm trong mục ^).
 - Bấm biểu tượng hoặc Alt+Z để bật/tắt tiếng Việt. Bấm chuột phải để mở menu và Cài đặt.
 - Không chạy cùng lúc với EVKey hoặc UniKey, vì hai bộ gõ sẽ làm hỏng chữ của nhau.
 
