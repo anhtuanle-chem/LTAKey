@@ -112,11 +112,11 @@ private:
     enum { kFrom = 100, kTo, kSwap, kCase, kPlain, kInput, kOutput, kConvert, kCopy, kClipboard, kFile, kTone };
 
     void build() override {
-        label(T(L"Từ bảng mã", L"From"), 16, 20, 80);
-        combo(kFrom, 100, 16, 200);
-        label(T(L"sang", L"to"), 346, 20, 34);
+        label(T(L"Từ bảng mã", L"From"), 16, 18, 80);
+        combo(kFrom, 100, 14, 200);
+        label(T(L"sang", L"to"), 346, 18, 34);
         button(L"\u21C4", kSwap, 306, 14, 34);
-        combo(kTo, 384, 16, 200);
+        combo(kTo, 384, 14, 200);
         for (int i = 0; i < kCharsetCount; ++i) {
             addItem(kFrom, kCharsets[i]);
             addItem(kTo, kCharsets[i]);
@@ -127,21 +127,21 @@ private:
         const DWORD edit = WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL;
         label(T(L"Văn bản gốc", L"Source text"), 16, 54, 300);
         SendMessageW(add(L"EDIT", L"", edit, kInput, 16, 76, 568, 130, WS_EX_CLIENTEDGE), EM_SETLIMITTEXT, 0, 0);
-        label(T(L"Kiểu chữ", L"Letter case"), 16, 220, 80);
-        combo(kCase, 100, 216, 200);
+        label(T(L"Kiểu chữ", L"Letter case"), 16, 218, 80);
+        combo(kCase, 100, 214, 200);
         for (const wchar_t* c : {T(L"Giữ nguyên", L"Keep"), T(L"CHỮ HOA", L"UPPERCASE"), T(L"chữ thường", L"lowercase"),
                                  T(L"Hoa đầu câu", L"Sentence case"), T(L"Hoa Đầu Mỗi Từ", L"Title Case")})
             addItem(kCase, c);
         select(kCase, 0);
-        check(T(L"Bỏ dấu tiếng Việt", L"Remove diacritics"), kPlain, 318, 218, 170);
-        label(T(L"Kết quả", L"Result"), 16, 252, 200);
+        check(T(L"Bỏ dấu tiếng Việt", L"Remove diacritics"), kPlain, 318, 217, 170);
+        label(T(L"Kết quả", L"Result"), 16, 254, 200);
         label(T(L"Đặt dấu", L"Tones"), 318, 250, 62);
         combo(kTone, 384, 246, 200);
         for (const wchar_t* c : {T(L"Giữ nguyên", L"Keep"), T(L"Kiểu cũ (hòa, thủy)", L"Old style (hòa, thủy)"),
                                  T(L"Kiểu mới (hoà, thuỷ)", L"New style (hoà, thuỷ)")})
             addItem(kTone, c);
         select(kTone, 0);
-        SendMessageW(add(L"EDIT", L"", edit | ES_READONLY, kOutput, 16, 274, 568, 130, WS_EX_CLIENTEDGE),
+        SendMessageW(add(L"EDIT", L"", edit | ES_READONLY, kOutput, 16, 280, 568, 126, WS_EX_CLIENTEDGE),
                      EM_SETLIMITTEXT, 0, 0);
         button(T(L"Chuyển clipboard", L"Convert clipboard"), kClipboard, 16, 418, 132);
         button(T(L"Chuyển file...", L"Convert file..."), kFile, 156, 418, 112);

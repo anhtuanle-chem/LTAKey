@@ -60,8 +60,9 @@ private:
     void build() override {
         INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_LISTVIEW_CLASSES};
         InitCommonControlsEx(&icc);
-        label(T(L"Thêm ứng dụng:", L"Add app:"), 16, 18, 110);
-        add(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, kName, 128, 14, 280, 320);
+        label(T(L"Thêm ứng dụng:", L"Add app:"), 16, 17, 110);
+        add(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, kName, 128, 13, 280, 320);
+        fitCombo(item(kName), px(28));
         for (const std::wstring& name : actions_.running()) addItem(kName, name.c_str());
         button(T(L"Thêm", L"Add"), kAdd, 416, 13, 80);
         button(T(L"Chọn file...", L"Browse..."), kBrowse, 504, 13, 120);

@@ -1,9 +1,11 @@
 // Khung chung cho các cửa sổ: DPI, font, phím Tab, ngôn ngữ, clipboard.
 #pragma once
 #include <windows.h>
+#include <commctrl.h>
 
 #include <functional>
 #include <string>
+#include <vector>
 
 void setEnglishUi(bool on);
 const wchar_t* T(const wchar_t* vi, const wchar_t* en);   // chọn chuỗi theo ngôn ngữ giao diện
@@ -28,9 +30,14 @@ protected:
     HWND add(const wchar_t* cls, const wchar_t* text, DWORD style, int id, int x, int y, int w, int h,
              DWORD exStyle = 0);
     HWND label(const wchar_t* text, int x, int y, int w, int h = 20);
-    HWND button(const wchar_t* text, int id, int x, int y, int w, bool isDefault = false);
+    HWND button(const wchar_t* text, int id, int x, int y, int w, bool isDefault = false, int h = 28);
     HWND check(const wchar_t* text, int id, int x, int y, int w);
-    HWND combo(int id, int x, int y, int w);
+    HWND combo(int id, int x, int y, int w, int h = 28);
+    void fitCombo(HWND combo, int height);
+    HWND toggle(const wchar_t* text, int id, int x, int y, int w, int h);   // cả hàng bấm được, công tắc ở mép phải
+    HWND navItem(const wchar_t* text, wchar_t icon, int id, int x, int y, int w);
+    // Thẻ bo góc gồm nhiều hàng. page: chỉ hiện khi page_ bằng số này, -1 là luôn hiện
+    void card(int x, int y, int w, int rows, int rowHeight, int page = -1);
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
     bool checked(int id) const { return IsDlgButtonChecked(hwnd_, id) == BST_CHECKED; }
     void setCheck(int id, bool on) { CheckDlgButton(hwnd_, id, on ? BST_CHECKED : BST_UNCHECKED); }
@@ -45,9 +52,20 @@ protected:
     void close() { DestroyWindow(hwnd_); }
 
     HWND hwnd_ = nullptr;
-    HFONT font_ = nullptr, bold_ = nullptr;
+    HFONT font_ = nullptr, bold_ = nullptr, icons_ = nullptr;
+    int page_ = 0;
 
 private:
+    struct Card { RECT r; int rows, rowHeight, page; HWND owner; };   // owner: ô nhập nằm trong khung
+    COLORREF backOf(HWND control) const;
+    void paint(HDC dc);
+    void drawButton(const NMCUSTOMDRAW& d);
+    void drawCombo(HWND combo, HDC dc) const;
+    void drawItem(const DRAWITEMSTRUCT& d) const;
+    void retheme();
+    static LRESULT CALLBACK comboProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+    static LRESULT CALLBACK listProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+    std::vector<Card> cards_;
     static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
     HWND focus_ = nullptr;
 };

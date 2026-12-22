@@ -20,6 +20,7 @@
 #include "spell_window.h"
 #include "spelling.h"
 #include "tray.h"
+#include "theme.h"
 #include "ui.h"
 
 namespace {
@@ -568,7 +569,7 @@ std::wstring registerFnKeys(const Settings& s) {
 std::wstring applyMechanism() {
     std::wstring error;
     if (g_settings.mechanism && !imeInstalled())
-        error = T(L"Chưa cài IME. Hãy bấm \"Cài...\" trong tab Hệ thống trước.",
+        error = T(L"Chưa cài IME. Hãy bấm \"Cài...\" trong mục Hệ thống trước.",
                   L"The IME is not installed. Click \"Install...\" on the System tab first.");
     else if (!activateIme(g_settings.mechanism != 0) && g_settings.mechanism)
         error = T(L"Windows không cho chọn IME LTAKey. LTAKey tạm dùng hook bàn phím.",
@@ -795,6 +796,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 publishIme();
             }
             return 0;
+        case WM_SETTINGCHANGE:   // menu ở khay theo nền sáng/tối của Windows
+            if (lParam && !wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet")) reloadTheme();
+            break;
         case WM_SPELL_HINT:
             showTextPopup(g_instance, g_hint, RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition);
             return 0;
@@ -879,6 +883,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
         if (relaunchElevated(args)) return 0;
         mutex = CreateMutexW(nullptr, TRUE, mutexName);
     }
+    reloadTheme();
     setEnglishUi(g_settings.englishUi);
     g_vietnamese = g_settings.startVietnamese;
     g_rules = AppRules::parse(readText(dataPath(L"apps.txt")));
