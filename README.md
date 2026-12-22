@@ -4,6 +4,15 @@ Bộ gõ tiếng Việt cho Windows: 7 kiểu gõ (có kiểu tự định nghĩ
 riêng theo ứng dụng, chuyển mã và kiểm tra chính tả.
 Dùng engine `ukengine` của UniKey, tác giả Phạm Kim Long.
 
+**English:** LTAKey is a free, open-source Vietnamese keyboard for Windows 10/11 (64-bit). It offers Telex, VNI, VIQR and
+custom input methods, 17 character sets, text macros, per-app settings, charset conversion and spelling checks. It works
+as a keyboard hook or as a Windows IME, and does not record or send what you type.
+
+## Code signing policy
+
+Bản phát hành hiện chưa có chữ ký số, nên Windows có thể hỏi lại khi bạn mở file cài.
+Xem [Code signing policy](docs/CODE_SIGNING.md) (gồm cả chính sách quyền riêng tư).
+
 ## Build
 
 Cần Visual Studio với "Desktop development with C++".
@@ -24,6 +33,7 @@ Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "Ph
 
 Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
 Số phiên bản lấy từ `CMakeLists.txt`.
+Trên GitHub, đẩy thẻ `vX.Y.Z` thì `.github/workflows/build.yml` tự build, chạy test và tạo bản phát hành nháp.
 
 ## Theo từng ứng dụng
 

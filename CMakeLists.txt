@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(LTAKey VERSION 1.3.0 LANGUAGES CXX)
+project(LTAKey VERSION 1.3.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,7 +39,10 @@ if(WIN32)
   else()
     set(VK_BITS 32)
   endif()
-  add_library(LTAKeyIme SHARED ime/text_service.cpp ime/LTAKeyIme.def)
+  add_library(LTAKeyIme SHARED ime/text_service.cpp ime/LTAKeyIme.def ime/LTAKeyIme.rc)
+  set_source_files_properties(ime/LTAKeyIme.rc PROPERTIES
+    COMPILE_FLAGS "/dLTAKEY_VERSION_COMMAS=${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},0"
+    COMPILE_DEFINITIONS "LTAKEY_VERSION=\"${PROJECT_VERSION}\"")
   set_target_properties(LTAKeyIme PROPERTIES OUTPUT_NAME LTAKeyIme${VK_BITS})
   target_compile_definitions(LTAKeyIme PRIVATE UNICODE _UNICODE)
   target_link_libraries(LTAKeyIme PRIVATE engine user32 advapi32 ole32 oleaut32 uuid)
