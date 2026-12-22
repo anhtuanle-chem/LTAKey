@@ -1,8 +1,10 @@
 // Cài đặt riêng cho từng ứng dụng, theo tên file .exe. Không gọi Windows API.
+// Có thể kèm mẫu tiêu đề cửa sổ: chrome.exe "*Google Docs*;*Gmail*" = off
 // Mỗi dòng: "code.exe = off", "winword.exe = on charset=tcvn3 method=vni macro=off send=clipboard"
 #pragma once
 #include <map>
 #include <string>
+#include <utility>
 
 enum class AppMode { Default, Off, On };   // theo chế độ chung / luôn tắt / luôn bật
 
@@ -12,8 +14,13 @@ struct AppRule {
     int macros = -1;                       // 0 tắt, 1 bật
     int engine = -1;                       // 0: luôn dùng hook, kể cả khi đang chọn cơ chế IME
     int send = -1;                         // 0 một lượt, 1 từng phím, 2 clipboard
+    int suggestFix = -1;                   // sửa lỗi dấu khi có gợi ý: 0 tắt, 1 ký tự đệm, 2 bôi đen
     bool empty() const {
-        return mode == AppMode::Default && charset < 0 && method < 0 && macros < 0 && send < 0 && engine < 0;
+        return mode == AppMode::Default && charset < 0 && method < 0 && macros < 0 && send < 0 && engine < 0 && suggestFix < 0;
+    }
+    bool operator==(const AppRule& o) const {
+        return mode == o.mode && charset == o.charset && method == o.method && macros == o.macros && send == o.send &&
+               engine == o.engine && suggestFix == o.suggestFix;
     }
 };
 
@@ -25,9 +32,17 @@ extern const int kMethodKeyCount;
 class AppRules {
 public:
     AppRule find(const std::wstring& exe) const;
+    // Quy tắc theo tiêu đề đè lên từng mục của quy tắc chung của ứng dụng
+    AppRule find(const std::wstring& exe, const std::wstring& title) const;
+    bool usesTitles(const std::wstring& exe) const;
+
+    // Khoá trong all(): "code.exe" hoặc "code.exe|mẫu tiêu đề" (tên file không thể có dấu |)
+    static std::wstring key(const std::wstring& exe, const std::wstring& title);
+    static std::pair<std::wstring, std::wstring> split(const std::wstring& key);
+    static bool matches(const std::wstring& patterns, const std::wstring& title);   // * ? và ; ngăn các mẫu
     void setMode(const std::wstring& exe, AppMode m);   // giữ các mục khác của ứng dụng đó
 
-    void set(const std::wstring& exe, const AppRule& rule);
+    void set(const std::wstring& key, const AppRule& rule);
     const std::map<std::wstring, AppRule>& all() const { return rules_; }
 
     std::wstring serialize() const;

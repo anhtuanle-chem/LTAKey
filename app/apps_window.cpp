@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <sstream>
 #include <utility>
 
 #include "settings.h"
@@ -22,8 +23,8 @@ public:
     static AppsWindow* current;
 
 private:
-    enum { kList = 100, kName, kAdd, kBrowse, kRemove, kText, kField = 200 };
-    static constexpr int kFields = 6;
+    enum { kList = 100, kName, kAdd, kBrowse, kRemove, kText, kTitle, kField = 200 };
+    static constexpr int kFields = 7;
 
     static const wchar_t* fieldName(int f) {
         switch (f) {
@@ -32,6 +33,7 @@ private:
             case 2: return T(L"Kiểu gõ", L"Input method");
             case 3: return T(L"Gõ tắt", L"Macros");
             case 4: return T(L"Gửi phím", L"Sending");
+            case 6: return T(L"Sửa gợi ý", L"Suggest fix");
             default: return T(L"Cơ chế", L"Mechanism");
         }
     }
@@ -45,15 +47,16 @@ private:
         if (f == 3) v.insert(v.end(), {off, on});
         if (f == 4) v.insert(v.end(), {T(L"Một lượt", L"One batch"), T(L"Từng phím", L"Key by key"), L"Clipboard"});
         if (f == 5) v.insert(v.end(), {T(L"Luôn dùng hook", L"Always hook")});
+        if (f == 6) v.insert(v.end(), {off, T(L"Ký tự đệm", L"Filler"), T(L"Bôi đen", L"Select")});
         return v;
     }
     static int get(const AppRule& r, int f) {
-        const int values[] = {static_cast<int>(r.mode) - 1, r.charset, r.method, r.macros, r.send, r.engine};
+        const int values[] = {static_cast<int>(r.mode) - 1, r.charset, r.method, r.macros, r.send, r.engine, r.suggestFix};
         return values[f] + 1;
     }
     static void set(AppRule& r, int f, int index) {
         if (f == 0) r.mode = static_cast<AppMode>(index);
-        int* targets[] = {nullptr, &r.charset, &r.method, &r.macros, &r.send, &r.engine};
+        int* targets[] = {nullptr, &r.charset, &r.method, &r.macros, &r.send, &r.engine, &r.suggestFix};
         if (targets[f]) *targets[f] = index - 1;
     }
 
@@ -61,33 +64,35 @@ private:
         INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_LISTVIEW_CLASSES};
         InitCommonControlsEx(&icc);
         label(T(L"Thêm ứng dụng:", L"Add app:"), 16, 17, 110);
-        add(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, kName, 128, 13, 280, 320);
+        add(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, kName, 128, 13, 170, 320);
         fitCombo(item(kName), px(28));
         for (const std::wstring& name : actions_.running()) addItem(kName, name.c_str());
-        button(T(L"Thêm", L"Add"), kAdd, 416, 13, 80);
-        button(T(L"Chọn file...", L"Browse..."), kBrowse, 504, 13, 120);
+        HWND title = add(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, kTitle, 306, 13, 194, 28, WS_EX_CLIENTEDGE);
+        hint(title, T(L"Tiêu đề có chữ... (tuỳ chọn)", L"Title contains... (optional)"));
+        button(T(L"Thêm", L"Add"), kAdd, 508, 13, 72);
+        button(T(L"Chọn file...", L"Browse..."), kBrowse, 588, 13, 100);
 
-        HWND list = add(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, kList, 16, 52, 608, 210,
+        HWND list = add(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, kList, 16, 52, 672, 210,
                         WS_EX_CLIENTEDGE);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT);
-        const int widths[] = {130, 78, 96, 96, 58, 66, 70};
-        for (int i = 0; i <= kFields; ++i) {
+        const int widths[] = {112, 84, 70, 70, 72, 54, 64, 60, 62};
+        for (int i = 0; i <= kFields + 1; ++i) {
             LVCOLUMNW c{};
             c.mask = LVCF_TEXT | LVCF_WIDTH;
             c.cx = px(widths[i]);
-            c.pszText = const_cast<wchar_t*>(i ? fieldName(i - 1) : T(L"Ứng dụng", L"App"));
+            c.pszText = const_cast<wchar_t*>(i > 1 ? fieldName(i - 2) : i ? T(L"Tiêu đề", L"Title") : T(L"Ứng dụng", L"App"));
             ListView_InsertColumn(list, i, &c);
         }
         for (int f = 0; f < kFields; ++f) {
-            int x = 16 + (f % 3) * 206, y = 274 + (f / 3) * 56;
-            label(fieldName(f), x, y, 190);
-            combo(kField + f, x, y + 20, 196);
+            int x = 16 + (f % 4) * 170, y = 274 + (f / 4) * 56;
+            label(fieldName(f), x, y, 160);
+            combo(kField + f, x, y + 20, 162);
             for (const wchar_t* c : choices(f)) addItem(kField + f, c);
         }
         button(T(L"Xoá khỏi danh sách", L"Remove from list"), kRemove, 16, 396, 150);
         button(T(L"Sửa dạng chữ...", L"Edit as text..."), kText, 174, 396, 130);
-        button(T(L"Lưu", L"Save"), IDOK, 432, 396, 92, true);
-        button(T(L"Huỷ", L"Cancel"), IDCANCEL, 532, 396, 92);
+        button(T(L"Lưu", L"Save"), IDOK, 496, 396, 92, true);
+        button(T(L"Huỷ", L"Cancel"), IDCANCEL, 596, 396, 92);
         for (int i = 0; i < static_cast<int>(rows_.size()); ++i) insertRow(i);
         choose(rows_.empty() ? -1 : 0);
     }
@@ -96,13 +101,15 @@ private:
         LVITEMW row{};
         row.mask = LVIF_TEXT;
         row.iItem = i;
-        row.pszText = rows_[i].first.data();
+        auto [exe, title] = AppRules::split(rows_[i].first);
+        row.pszText = exe.data();
         ListView_InsertItem(item(kList), &row);
+        ListView_SetItemText(item(kList), i, 1, title.empty() ? const_cast<wchar_t*>(L"-") : title.data());
         for (int f = 0; f < kFields; ++f) showCell(i, f);
     }
     void showCell(int i, int f) {
         int v = get(rows_[i].second, f);
-        ListView_SetItemText(item(kList), i, f + 1, const_cast<wchar_t*>(v ? choices(f)[v] : L"-"));
+        ListView_SetItemText(item(kList), i, f + 2, const_cast<wchar_t*>(v ? choices(f)[v] : L"-"));
     }
     void choose(int i) {
         if (i >= 0) {
@@ -124,8 +131,24 @@ private:
         if (n->idFrom == kList && n->code == LVN_ITEMCHANGED) showFields();
     }
 
+    // "Google Docs; Gmail" -> "*Google Docs*;*Gmail*"; phần đã có * hoặc ? thì giữ nguyên
+    static std::wstring pattern(const std::wstring& typed) {
+        std::wistringstream in(typed);
+        std::wstring one, out;
+        while (std::getline(in, one, L';')) {
+            for (wchar_t& c : one) if (c == L'"') c = L'?';   // dấu " dùng để ngăn cách trong apps.txt
+            const size_t a = one.find_first_not_of(L" \t");
+            if (a == std::wstring::npos) continue;
+            one = one.substr(a, one.find_last_not_of(L" \t") - a + 1);
+            if (one.find_first_of(L"*?") == std::wstring::npos) one = L"*" + one + L"*";
+            out += (out.empty() ? L"" : L";") + one;
+        }
+        return out;
+    }
+
     void addApp(const std::wstring& typed) {
-        std::wstring name = AppRules::normalize(typed);
+        std::wstring name = AppRules::key(typed, pattern(text(kTitle)));
+        SetWindowTextW(item(kTitle), L"");
         if (name.empty()) return warn(T(L"Hãy chọn hoặc nhập tên ứng dụng, ví dụ code.exe.", L"Choose or type an app name, such as code.exe."));
         for (int i = 0; i < static_cast<int>(rows_.size()); ++i)
             if (rows_[i].first == name) return choose(i);
@@ -187,7 +210,7 @@ AppsWindow* AppsWindow::current = nullptr;
 
 void showAppsWindow(HINSTANCE instance, const AppRules& rules, AppsActions actions) {
     if (AppsWindow::current) return AppsWindow::current->front();
-    (new AppsWindow(rules, std::move(actions)))->open(instance, T(L"Cài đặt riêng theo ứng dụng", L"Per-app settings"), 640, 438);
+    (new AppsWindow(rules, std::move(actions)))->open(instance, T(L"Cài đặt riêng theo ứng dụng", L"Per-app settings"), 704, 438);
 }
 
 bool appsWindowOpen() { return AppsWindow::current != nullptr; }

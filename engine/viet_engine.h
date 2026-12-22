@@ -11,6 +11,8 @@ struct Edit {
     std::u16string insert;
     bool passThrough = false;  // true: cứ để phím gốc đi tiếp, không sửa gì
     bool macro = false;        // phần chèn đến từ gõ tắt
+    bool caret = false;        // gõ tắt có đặt con trỏ: phím vừa bấm bị bỏ, không chèn thêm
+    size_t left = 0;           // số đơn vị UTF-16 ở cuối phần chèn mà con trỏ phải đứng trước
 };
 
 // Thứ tự được lưu trong settings.ini, chỉ thêm vào cuối

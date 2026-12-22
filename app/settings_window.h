@@ -12,6 +12,7 @@ struct SettingsActions {
     std::function<void()> editMacros, editApps, editKeyMap, openConverter, checkSpelling, quit;
     std::function<bool()> imeInstalled, imeOutdated;
     std::function<std::wstring(HWND owner, bool install)> setupIme;   // trả về câu báo lỗi
+    std::function<void(bool)> pauseKeys;   // tạm nhả các phím tắt để bấm được phím mới
 };
 
 void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions);

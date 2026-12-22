@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "composer.h"
 #include "ui.h"
 
 namespace {
@@ -98,6 +99,11 @@ void sendEdit(HWND owner, const vk::Edit& e, const SendOptions& o, WORD trailing
         addHold(v, VK_CONTROL, false);
     } else {
         for (char16_t ch : e.insert) addKey(v, 0, ch, KEYEVENTF_UNICODE);
+    }
+    if (e.left) {   // gõ tắt có dấu |: lùi con trỏ. Đang giữ Shift thì phải nhả ra, nếu không sẽ thành bôi đen
+        if (shift) addHold(v, VK_SHIFT, false);
+        for (size_t i = vk::arrowsFor(e.insert, e.left); i; --i) addKey(v, VK_LEFT, 0, KEYEVENTF_EXTENDEDKEY);
+        if (shift) addHold(v, VK_SHIFT, true);
     }
     if (trailingVk) addKey(v, trailingVk, 0, 0);
 

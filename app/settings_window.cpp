@@ -1,13 +1,22 @@
 #include "settings_window.h"
 
 #include <commdlg.h>
+#include <shellapi.h>
 
 #include <utility>
 #include <vector>
 
+#include "hotkey.h"
 #include "theme.h"
 #include "tray.h"
 #include "ui.h"
+
+// CMake đưa số phiên bản vào
+#ifndef LTAKEY_VERSION
+#define LTAKEY_VERSION ""
+#endif
+#define LTAKEY_WIDE2(s) L##s
+#define LTAKEY_WIDE(s) LTAKEY_WIDE2(s)
 
 namespace {
 
@@ -15,6 +24,7 @@ enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kColorV, kInkV, kColorE, kInkE,
     kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme, kUpdateIme,
+    kZoom, kLicense, kFolder,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
@@ -23,7 +33,7 @@ enum Id {
     kCheck = 300       // các công tắc trong kChecks
 };
 
-enum Page { kTyping, kKeys, kApps, kLook, kSystem, kTools, kPages };
+enum Page { kTyping, kKeys, kApps, kLook, kSystem, kTools, kAbout, kPages };
 
 // Màu nhấn có sẵn. Ô đầu là màu của Windows, ô cuối do người dùng tự chọn.
 struct Accent { const wchar_t *vi, *en; COLORREF color; };
@@ -130,6 +140,12 @@ private:
         on(build_, combo(id, kEnd - width, y_ + 3, width, 26));
         y_ += kRow;
     }
+    void keyRow(const wchar_t* text, int id, bool single) {
+        name(text, kInner - 198);
+        on(build_, keyBox(id, kEnd - 190, y_ + 3, 190, 26, single));
+        y_ += kRow;
+    }
+    void recordingKey(bool on) override { actions_.pauseKeys(on); }
     void act(const wchar_t* text, const wchar_t* verb, int id, int width = 96) {
         name(text, kInner - width - 8);
         on(build_, button(verb, id, kEnd - width, y_ + 3, width, false, 26));
@@ -147,7 +163,7 @@ private:
         struct { const wchar_t *vi, *en; wchar_t icon; } const nav[kPages] = {
             {L"Gõ phím", L"Typing", 0xE765}, {L"Phím tắt", L"Shortcuts", 0xE945}, {L"Ứng dụng", L"Apps", 0xE71D},
             {L"Giao diện", L"Appearance", 0xE790},
-            {L"Hệ thống", L"System", 0xE713}, {L"Công cụ", L"Tools", 0xE90F}};
+            {L"Hệ thống", L"System", 0xE713}, {L"Công cụ", L"Tools", 0xE90F}, {L"Thông tin", L"About", 0xE946}};
         for (int i = 0; i < kPages; ++i) {
             HWND h = navItem(T(nav[i].vi, nav[i].en), nav[i].icon, kNavItem + i, 8, 8 + i * 38, 136);
             if (!i) SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) | WS_GROUP | WS_TABSTOP);
@@ -159,6 +175,7 @@ private:
         buildLook();
         buildSystem();
         buildTools();
+        buildAbout();
 
         // Chỉ hiện khi IME đang cài là bản cũ
         button(T(L"Cập nhật IME", L"Update IME"), kUpdateIme, 8, 350, 136, true);
@@ -195,16 +212,9 @@ private:
     void buildKeys() {
         begin(kKeys);
         group(3);
-        pick(T(L"Chuyển V/E", L"Switch V/E"), kHotkey, 190);
-        pick(T(L"Chuyển Hook/IME", L"Switch hook/IME"), kMechanismKey, 190);
-        pick(T(L"Trả từ về phím gốc", L"Restore typed keys"), kRestoreKey, 190);
-        const wchar_t* none = T(L"Không", L"None");
-        for (int i = 0; i < kHotkeyCount; ++i)
-            addItem(kHotkey, kHotkeys[i].modifiers ? kHotkeys[i].name : none);
-        for (int i = 0; i < kMechanismKeyCount; ++i)
-            addItem(kMechanismKey, kMechanismKeys[i].key ? kMechanismKeys[i].name : none);
-        for (int i = 0; i < kRestoreKeyCount; ++i)
-            addItem(kRestoreKey, kRestoreKeys[i].key ? kRestoreKeys[i].name : none);
+        keyRow(T(L"Chuyển V/E", L"Switch V/E"), kHotkey, false);
+        keyRow(T(L"Chuyển Hook/IME", L"Switch hook/IME"), kMechanismKey, false);
+        keyRow(T(L"Trả từ về phím gốc", L"Restore typed keys"), kRestoreKey, true);
         gap();
 
         heading(T(L"Phím chức năng", L"Function keys"));
@@ -241,7 +251,7 @@ private:
 
     void buildLook() {
         begin(kLook);
-        group(3);
+        group(4);
         name(T(L"Chế độ màu", L"Color mode"), 140);
         const wchar_t* modes[] = {T(L"Theo Windows", L"Windows"), T(L"Sáng", L"Light"), T(L"Tối", L"Dark")};
         for (int i = 0, x = kEnd - 244; i < 3; ++i) {
@@ -255,6 +265,8 @@ private:
             on(kLook, swatch(T(kAccents[i].vi, kAccents[i].en), kAccent + i, kEnd - kAccentCount * 27 + 1 + i * 27, y_ + 3, 26, 26,
                              kAccents[i].color, true, !i));
         y_ += kRow;
+        pick(T(L"Cỡ cửa sổ (từ lần mở sau)", L"Window size (next time)"), kZoom, 110);
+        for (const int z : kZooms) addItem(kZoom, (std::to_wstring(z) + L"%").c_str());
         flag(&Settings::englishUi);
         gap();
         heading(T(L"Biểu tượng khay và ô V/E", L"Tray icon and V/E popup"));
@@ -347,6 +359,32 @@ private:
         act(T(L"Kiểm tra chính tả văn bản", L"Check spelling of a text"), open, kSpelling);
     }
 
+    void buildAbout() {
+        begin(kAbout);
+        group(3);
+        name(L"LTAKey " LTAKEY_WIDE(LTAKEY_VERSION), kInner);
+        SendMessageW(pages_[kAbout].back(), WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
+        y_ += kRow;
+        act(T(L"Phần mềm tự do GPL-2.0-or-later, không bảo hành", L"Free software, GPL-2.0-or-later, no warranty"), T(L"Giấy phép", L"License"), kLicense);
+        act(T(L"Cài đặt, bảng gõ tắt và danh sách ứng dụng", L"Settings, macros and app list"), T(L"Mở thư mục", L"Open folder"), kFolder, 104);
+        gap();
+        heading(T(L"Ghi công", L"Credits"));
+        group(3);
+        const wchar_t* credits[] = {T(L"Engine gõ: ukengine của UniKey, tác giả Phạm Kim Long", L"Typing engine: ukengine from UniKey, by Pham Kim Long"),
+                                    T(L"Từ điển chính tả: danh sách từ của Hồ Ngọc Đức", L"Spelling dictionary: word list by Ho Ngoc Duc"),
+                                    T(L"LTAKey không ghi lại hay gửi đi chữ bạn gõ", L"LTAKey does not record or send what you type")};
+        for (const wchar_t* c : credits) {
+            name(c, kInner);
+            y_ += kRow;
+        }
+    }
+    void openData(const wchar_t* file) {
+        std::wstring path = dataPath(file);
+        // Bản tự build không có LICENSE.txt: mở thư mục
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) path = dataPath(L"");
+        ShellExecuteW(hwnd_, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
     void showIme() {
         bool installed = actions_.imeInstalled();
         bool outdated = actions_.imeOutdated();
@@ -380,11 +418,12 @@ private:
     void load() {
         select(kMechanism, settings_.mechanism);
         select(kToneStyle, settings_.modernTone);
-        select(kMechanismKey, settings_.mechanismKey);
+        setKey(kMechanismKey, settings_.mechanismKey);
+        select(kZoom, settings_.zoom);
         select(kCharset, settings_.charset);
         select(kMethod, settings_.method);
-        select(kHotkey, settings_.hotkey);
-        select(kRestoreKey, settings_.restoreKey);
+        setKey(kHotkey, settings_.hotkey);
+        setKey(kRestoreKey, settings_.restoreKey);
         select(kF4Charset, settings_.f4Charset);
         select(kPopupPosition, settings_.popupPosition);
         for (int i = 0; i < 4; ++i) setCheck(kModifier + i, settings_.fnModifiers >> i & 1);
@@ -402,9 +441,10 @@ private:
         s.method = selected(kMethod);
         s.mechanism = selected(kMechanism);
         s.modernTone = selected(kToneStyle);
-        s.mechanismKey = selected(kMechanismKey);
-        s.hotkey = selected(kHotkey);
-        s.restoreKey = selected(kRestoreKey);
+        s.mechanismKey = keyOf(kMechanismKey);
+        s.hotkey = keyOf(kHotkey);
+        s.restoreKey = keyOf(kRestoreKey);
+        s.zoom = selected(kZoom);
         s.f4Charset = selected(kF4Charset);
         s.popupPosition = selected(kPopupPosition);
         s.fnModifiers = s.fnKeys = 0;
@@ -428,6 +468,17 @@ private:
         }
         showKeyMapButton();
         RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
+
+    // Phím tắt trùng nhau, hoặc trùng phím chức năng đang bật
+    static std::wstring clashing(const Settings& s) {
+        if (s.hotkey && s.hotkey == s.mechanismKey) return hotkeyName(s.hotkey);
+        const UINT m = (s.fnModifiers & 1 ? MOD_CONTROL : 0) | (s.fnModifiers & 2 ? MOD_SHIFT : 0) | (s.fnModifiers & 4 ? MOD_ALT : 0) |
+                       (s.fnModifiers & 8 ? MOD_WIN : 0);
+        for (int i = 0; i < 12; ++i)
+            for (const int code : {s.hotkey, s.mechanismKey})
+                if (m && (s.fnKeys >> i & 1) && code == packHotkey(m, VK_F1 + i)) return hotkeyName(code);
+        return {};
     }
 
     void pickColor(int& color) {
@@ -461,6 +512,8 @@ private:
                 if (s.fnKeys && !s.fnModifiers)
                     return warn(T(L"Hãy chọn ít nhất một phím Ctrl, Shift, Alt hoặc Win cho các phím chức năng.",
                                   L"Choose at least one of Ctrl, Shift, Alt or Win for the function keys."));
+                if (const std::wstring clash = clashing(s); !clash.empty())
+                    return warn(clash + T(L" đang được dùng cho hai việc. Hãy chọn phím khác.", L" is used twice. Choose another shortcut."));
                 std::wstring error = actions_.save(s, checked(kAutostart));
                 if (!error.empty()) return warn(error);
                 saved_ = true;
@@ -483,6 +536,8 @@ private:
             case kEditMacros: return actions_.editMacros();
             case kEditApps: return actions_.editApps();
             case kEditKeyMap: return actions_.editKeyMap();
+            case kLicense: return openData(L"LICENSE.txt");
+            case kFolder: return openData(L"");
             case kSpelling: return actions_.checkSpelling();
             case kConverter: return actions_.openConverter();
             case kQuit: return actions_.quit();

@@ -17,6 +17,29 @@ namespace {
 const wchar_t* const kSendKeys[] = {L"batch", L"single", L"clipboard"};
 const wchar_t* const kOffOn[] = {L"off", L"on"};
 const wchar_t* const kEngineKeys[] = {L"hook"};
+const wchar_t* const kFixKeys[] = {L"off", L"1", L"2"};
+
+std::wstring lower(std::wstring s) {
+    for (wchar_t& c : s) c = static_cast<wchar_t>(std::towlower(c));
+    return s;
+}
+
+std::wstring trim(const std::wstring& s) {
+    const size_t a = s.find_first_not_of(L" \t\r\n");
+    return a == std::wstring::npos ? L"" : s.substr(a, s.find_last_not_of(L" \t\r\n") - a + 1);
+}
+
+bool wildcard(const wchar_t* p, const wchar_t* s) {
+    const wchar_t *star = nullptr, *from = nullptr;
+    while (*s) {
+        if (*p == L'*') { star = ++p; from = s; }
+        else if (*p == L'?' || *p == *s) { ++p; ++s; }
+        else if (star) { p = star; s = ++from; }
+        else return false;
+    }
+    while (*p == L'*') ++p;
+    return !*p;
+}
 
 int indexOf(const std::wstring& value, const wchar_t* const* keys, int count) {
     for (int i = 0; i < count; ++i)
@@ -38,6 +61,7 @@ bool parseItem(const std::wstring& item, AppRule& r) {
     if (key == L"macro") { field = &r.macros; index = indexOf(value, kOffOn, 2); }
     if (key == L"send") { field = &r.send; index = indexOf(value, kSendKeys, 3); }
     if (key == L"engine") { field = &r.engine; index = indexOf(value, kEngineKeys, 1); }
+    if (key == L"fix") { field = &r.suggestFix; index = indexOf(value, kFixKeys, 3); }
     if (!field || index < 0) return false;
     *field = index;
     return true;
@@ -61,6 +85,47 @@ AppRule AppRules::find(const std::wstring& exe) const {
     return it == rules_.end() ? AppRule{} : it->second;
 }
 
+std::wstring AppRules::key(const std::wstring& exe, const std::wstring& title) {
+    std::wstring name = normalize(exe), pattern = trim(title);
+    return name.empty() || pattern.empty() ? name : name + L"|" + pattern;
+}
+
+std::pair<std::wstring, std::wstring> AppRules::split(const std::wstring& key) {
+    const size_t bar = key.find(L'|');
+    return bar == std::wstring::npos ? std::make_pair(key, std::wstring()) : std::make_pair(key.substr(0, bar), key.substr(bar + 1));
+}
+
+bool AppRules::matches(const std::wstring& patterns, const std::wstring& title) {
+    const std::wstring text = lower(title);
+    std::wistringstream in(lower(patterns));
+    std::wstring one;
+    while (std::getline(in, one, L';')) {
+        one = trim(one);
+        if (!one.empty() && wildcard(one.c_str(), text.c_str())) return true;
+    }
+    return false;
+}
+
+bool AppRules::usesTitles(const std::wstring& exe) const {
+    const std::wstring prefix = normalize(exe) + L"|";
+    auto it = rules_.lower_bound(prefix);
+    return it != rules_.end() && it->first.compare(0, prefix.size(), prefix) == 0;
+}
+
+AppRule AppRules::find(const std::wstring& exe, const std::wstring& title) const {
+    AppRule r = find(exe);
+    const std::wstring prefix = normalize(exe) + L"|";
+    for (auto it = rules_.lower_bound(prefix); it != rules_.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+        if (!matches(it->first.substr(prefix.size()), title)) continue;
+        const AppRule& t = it->second;
+        if (t.mode != AppMode::Default) r.mode = t.mode;
+        for (int AppRule::*f : {&AppRule::charset, &AppRule::method, &AppRule::macros, &AppRule::engine, &AppRule::send, &AppRule::suggestFix})
+            if (t.*f >= 0) r.*f = t.*f;
+        break;   // mẫu khớp đầu tiên
+    }
+    return r;
+}
+
 void AppRules::setMode(const std::wstring& exe, AppMode m) {
     std::wstring key = normalize(exe);
     if (key.empty()) return;
@@ -68,22 +133,25 @@ void AppRules::setMode(const std::wstring& exe, AppMode m) {
     if (rules_[key].empty()) rules_.erase(key);
 }
 
-void AppRules::set(const std::wstring& exe, const AppRule& rule) {
-    std::wstring key = normalize(exe);
-    if (key.empty()) return;
-    if (rule.empty()) rules_.erase(key);
-    else rules_[key] = rule;
+void AppRules::set(const std::wstring& name, const AppRule& rule) {
+    const auto [exe, title] = split(name);
+    const std::wstring id = key(exe, title);
+    if (id.empty()) return;
+    if (rule.empty()) rules_.erase(id);
+    else rules_[id] = rule;
 }
 
 std::wstring AppRules::serialize() const {
     std::wstring out;
-    for (const auto& [name, r] : rules_) {
-        out += name + L" =";
+    for (const auto& [id, r] : rules_) {
+        const auto [name, title] = split(id);
+        out += name + (title.empty() ? L"" : L" \"" + title + L"\"") + L" =";
         if (r.mode != AppMode::Default) out += r.mode == AppMode::Off ? L" off" : L" on";
         if (r.charset >= 0) out += std::wstring(L" charset=") + kCharsetKeys[r.charset];
         if (r.method >= 0) out += std::wstring(L" method=") + kMethodKeys[r.method];
         if (r.macros >= 0) out += std::wstring(L" macro=") + kOffOn[r.macros];
         if (r.send >= 0) out += std::wstring(L" send=") + kSendKeys[r.send];
+        if (r.suggestFix >= 0) out += std::wstring(L" fix=") + kFixKeys[r.suggestFix];
         if (r.engine >= 0) out += std::wstring(L" engine=") + kEngineKeys[r.engine];
         out += L"\r\n";
     }
@@ -97,8 +165,14 @@ AppRules AppRules::parse(const std::wstring& text, int* badLine) {
     std::wstring line;
     for (int number = 1; std::getline(in, line); ++number) {
         if (line.find_first_not_of(L" \t\r") == std::wstring::npos) continue;
-        size_t eq = line.find(L'=');
-        std::wstring name = eq == std::wstring::npos ? L"" : normalize(line.substr(0, eq));
+        // Mẫu tiêu đề nằm trong ngoặc kép sau tên file, và có thể chứa dấu =
+        size_t open = line.find(L" \""), close = std::wstring::npos;
+        if (open != std::wstring::npos && open > line.find_first_not_of(L" \t\"") && open < line.find(L'='))
+            close = line.find(L'"', open + 2);
+        const bool titled = close != std::wstring::npos;
+        size_t eq = line.find(L'=', titled ? close : 0);
+        std::wstring name = eq == std::wstring::npos ? L""
+                            : titled ? key(line.substr(0, open), line.substr(open + 2, close - open - 2)) : normalize(line.substr(0, eq));
         AppRule rule;
         bool ok = !name.empty();
         if (ok) {

@@ -7,16 +7,18 @@
 #include <utility>
 #include <vector>
 
+#include "hotkey.h"
 #include "theme.h"
 #include "tray.h"
 
 namespace {
 bool g_english = false;
+int g_zoom = 100;
 std::vector<Dialog*> g_dialogs;
 constexpr wchar_t kClass[] = L"LTAKeyDialog";
 
 // Kiểu vẽ của nút, để trong GWLP_USERDATA. Phần cao là extra.
-enum Look { kPlainButton, kAccentButton, kSwitch, kNav, kSegment, kSwatch };
+enum Look { kPlainButton, kAccentButton, kSwitch, kNav, kSegment, kSwatch, kKeyBox };
 // extra: mã biểu tượng của mục điều hướng, hoặc màu của ô màu
 void setLook(HWND button, Look look, DWORD extra = 0) {
     SetWindowLongPtrW(button, GWLP_USERDATA, look | (static_cast<LONG_PTR>(extra) << 8));
@@ -34,6 +36,7 @@ RECT inset(RECT r, int x, int y) { InflateRect(&r, -x, -y); return r; }
 }  // namespace
 
 void setEnglishUi(bool on) { g_english = on; }
+void setUiZoom(int percent) { g_zoom = percent; }
 const wchar_t* T(const wchar_t* vi, const wchar_t* en) { return g_english ? en : vi; }
 
 bool getClipboardText(HWND owner, std::wstring& text) {
@@ -97,9 +100,17 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
         return;
     }
     UINT dpi = GetDpiForWindow(hwnd_);
+    RECT work{}, border{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    AdjustWindowRectExForDpi(&border, style, FALSE, WS_EX_CONTROLPARENT, dpi);
+    // Phóng to vừa phải để cửa sổ không lớn hơn màn hình
+    const int fit = (std::min)(MulDiv(work.right - work.left - (border.right - border.left), 9600, width * static_cast<int>(dpi)),
+                               MulDiv(work.bottom - work.top - (border.bottom - border.top), 9600, height * static_cast<int>(dpi)));
+    zoom_ = (std::max)(100, (std::min)(g_zoom, fit));
     NONCLIENTMETRICSW m{};
     m.cbSize = sizeof(m);
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(m), &m, 0, dpi);
+    m.lfMessageFont.lfHeight = MulDiv(m.lfMessageFont.lfHeight, zoom_, 100);
     font_ = CreateFontIndirectW(&m.lfMessageFont);
     m.lfMessageFont.lfWeight = FW_SEMIBOLD;
     bold_ = CreateFontIndirectW(&m.lfMessageFont);
@@ -117,9 +128,8 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
     retheme();
     SendMessageW(hwnd_, WM_CHANGEUISTATE, UIS_INITIALIZE, 0);
 
-    RECT r{0, 0, px(width), px(height)}, work{};
+    RECT r{0, 0, px(width), px(height)};
     AdjustWindowRectExForDpi(&r, style, FALSE, WS_EX_CONTROLPARENT, dpi);
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     int w = r.right - r.left, h = r.bottom - r.top;
     SetWindowPos(hwnd_, nullptr, (std::max)(work.left, (work.left + work.right - w) / 2),
                  (std::max)(work.top, (work.top + work.bottom - h) / 2), w, h, SWP_NOZORDER);
@@ -191,6 +201,25 @@ HWND Dialog::combo(int id, int x, int y, int w, int h) {
     SetWindowSubclass(c, comboProc, 1, reinterpret_cast<DWORD_PTR>(this));
     return c;
 }
+// Chữ gợi ý có sẵn của Windows gần như không đọc được trên nền tối, nên tự vẽ
+void Dialog::hint(HWND edit, const wchar_t* text) {
+    SetWindowSubclass(edit, [](HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR text) -> LRESULT {
+        const LRESULT result = DefSubclassProc(h, msg, w, l);
+        if ((msg == WM_PAINT || msg == WM_PRINTCLIENT) && !GetWindowTextLengthW(h)) {
+            HDC dc = msg == WM_PAINT ? GetDC(h) : reinterpret_cast<HDC>(w);
+            RECT r;
+            SendMessageW(h, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&r));
+            HGDIOBJ old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0)));
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, theme().dim);
+            DrawTextW(dc, reinterpret_cast<const wchar_t*>(text), -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            SelectObject(dc, old);
+            if (msg == WM_PAINT) ReleaseDC(h, dc);
+        }
+        if (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_SETTEXT) InvalidateRect(h, nullptr, TRUE);
+        return result;
+    }, 1, reinterpret_cast<DWORD_PTR>(text));
+}
 HWND Dialog::toggle(const wchar_t* text, int id, int x, int y, int w, int h) {
     HWND c = add(L"BUTTON", text, WS_TABSTOP | BS_AUTOCHECKBOX, id, x, y, w, h);
     setLook(c, kSwitch);
@@ -205,6 +234,78 @@ HWND Dialog::swatch(const wchar_t* text, int id, int x, int y, int w, int h, COL
     HWND c = add(L"BUTTON", text, radio ? BS_AUTORADIOBUTTON | (first ? WS_GROUP : 0) : WS_TABSTOP | BS_PUSHBUTTON, id, x, y, w, h);
     setLook(c, kSwatch, color);
     return c;
+}
+HWND Dialog::keyBox(int id, int x, int y, int w, int h, bool single) {
+    HWND c = add(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, id, x, y, w, h);
+    setLook(c, kKeyBox);
+    keys_[id] = {0, single, false, {}};
+    SetWindowSubclass(c, keyProc, static_cast<UINT_PTR>(id), reinterpret_cast<DWORD_PTR>(this));
+    setKey(id, 0);
+    return c;
+}
+void Dialog::setKey(int id, int code) {
+    keys_.at(id).code = code;
+    SetWindowTextW(item(id), code ? hotkeyName(code).c_str() : T(L"Không", L"None"));
+}
+void Dialog::record(int id, bool on) {
+    KeyBox& k = keys_.at(id);
+    if (k.recording == on) return;
+    k.recording = on;
+    k.chord.cancel();
+    if (on) {
+        SetFocus(item(id));
+        SetWindowTextW(item(id), k.single ? T(L"Bấm một phím...", L"Press a key...") : T(L"Bấm tổ hợp phím...", L"Press the keys..."));
+    } else {
+        setKey(id, k.code);
+    }
+    recordingKey(on);
+}
+// Phím bấm khi ô đang chờ. Trả về false nếu ô không chờ phím.
+bool Dialog::recordKey(int id, UINT msg, UINT vk) {
+    KeyBox& k = keys_.at(id);
+    if (!k.recording) return false;
+    UINT held = 0;
+    for (const UINT m : {VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN})
+        if (GetKeyState(static_cast<int>(m)) < 0) held |= modifierOf(m);
+    const UINT self = modifierOf(vk);
+    int code = -1;
+    if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
+        if (const UINT chord = k.chord.release(self)) code = packHotkey(chord, 0);
+    } else {
+        k.chord.press(held & ~self, self);
+        if (!self) code = packHotkey(held, vk);
+    }
+    if (code < 0) return true;
+    if (!held && (vk == VK_BACK || vk == VK_DELETE)) {   // bỏ phím tắt
+        k.code = 0;
+    } else if (hotkeyAllowed(code, k.single)) {
+        k.code = code;
+    } else if (code != VK_ESCAPE) {   // Esc: thôi, giữ phím cũ
+        MessageBeep(MB_ICONWARNING);
+        return true;
+    }
+    record(id, false);
+    return true;
+}
+LRESULT CALLBACK Dialog::keyProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data) {
+    auto* self = reinterpret_cast<Dialog*>(data);
+    const int box = static_cast<int>(id);
+    switch (msg) {
+        case WM_GETDLGCODE:
+            if (self->keys_.at(box).recording) return DLGC_WANTALLKEYS | DLGC_WANTMESSAGE;
+            break;
+        case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP:
+            if (self->recordKey(box, msg, static_cast<UINT>(w))) return 0;
+            break;
+        case WM_CHAR: case WM_SYSCHAR:
+            if (self->keys_.at(box).recording) return 0;
+            break;
+        case WM_KILLFOCUS: self->record(box, false); break;
+        case WM_NCDESTROY:
+            self->record(box, false);
+            RemoveWindowSubclass(h, keyProc, id);
+    }
+    return DefSubclassProc(h, msg, w, l);
 }
 void Dialog::setSwatch(int id, COLORREF color) {
     setLook(item(id), kSwatch, color);
@@ -306,6 +407,18 @@ void Dialog::drawButton(const NMCUSTOMDRAW& d) {
         const wchar_t icon[] = {static_cast<wchar_t>(data >> 8), 0};
         canvas.text(icon, {px(12), 0, px(32), r.bottom}, icons_, ink, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
         canvas.text(caption.c_str(), {px(40), 0, r.right - px(4), r.bottom}, font_, ink, left);
+    } else if (look == kKeyBox) {
+        const auto key = keys_.find(GetDlgCtrlID(h));
+        const bool waiting = key != keys_.end() && key->second.recording, none = key != keys_.end() && !key->second.code;
+        canvas.round(r, corner, down ? t.controlDown : hot ? t.controlHot : t.control, waiting ? t.accent : t.controlBorder,
+                     waiting ? static_cast<float>(px(2)) : 1);
+        canvas.text(caption.c_str(), {px(10), 0, r.right - px(28), r.bottom}, font_, waiting || none ? t.dim : ink, left);
+        LOGFONTW f{};
+        GetObjectW(icons_, sizeof(f), &f);
+        f.lfHeight = -px(12);
+        HFONT pen = CreateFontIndirectW(&f);
+        canvas.text(L"\uE70F", {r.right - px(28), 0, r.right - px(4), r.bottom}, pen, t.dim, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        DeleteObject(pen);
     } else if (type == BS_AUTOCHECKBOX) {
         const int box = px(18), y = (r.bottom - box) / 2;
         const RECT square{0, y, box, y + box};
@@ -502,6 +615,11 @@ LRESULT CALLBACK Dialog::proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (lParam && (HIWORD(wParam) == EN_SETFOCUS || HIWORD(wParam) == EN_KILLFOCUS) &&
                 isClass(reinterpret_cast<HWND>(lParam), L"EDIT"))
                 InvalidateRect(hwnd, nullptr, FALSE);   // viền của ô đang nhập
+            if (lParam && HIWORD(wParam) == BN_CLICKED)
+                if (const auto key = self->keys_.find(LOWORD(wParam)); key != self->keys_.end()) {
+                    self->record(key->first, !key->second.recording);
+                    return 0;
+                }
             self->command(LOWORD(wParam), HIWORD(wParam));
             return 0;
         case WM_NOTIFY:

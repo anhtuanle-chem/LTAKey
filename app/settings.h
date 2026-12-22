@@ -20,9 +20,9 @@ struct Settings {
     int suggestFix1 = 1, suggestFix2 = 0;
     int macrosEnabled = 1, macrosWhenOff = 1, macroClipboard = 0;
     // Phím tắt
-    int hotkey = 0;                // chỉ số trong kHotkeys
-    int mechanismKey = 0;          // chỉ số trong kMechanismKeys
-    int restoreKey = 0;            // chỉ số trong kRestoreKeys
+    int hotkey = 0x15A;            // chuyển V/E, mã trong hotkey.h: Alt+Z
+    int mechanismKey = 0;          // chuyển Hook/IME
+    int restoreKey = 0;            // trả từ về phím gốc, một phím bấm riêng
     int fnModifiers = 7;           // bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win
     int fnKeys = 0xFFF;            // bit i: phím F(i+1)
     int f4Charset = 3;
@@ -33,6 +33,7 @@ struct Settings {
     int englishUi = 0;
     int rememberPerApp = 0, specialCases = 1, gameMode = 0;
     int colorV = 0x3C28C8, colorE = 0xB46420;   // nền biểu tượng khay, COLORREF: 0xBBGGRR
+    int zoom = 0;                               // chỉ số trong kZooms
     int inkV = 0xFFFFFF, inkE = 0xFFFFFF;       // chữ của biểu tượng khay
     int themeMode = 0;             // 0 theo Windows, 1 sáng, 2 tối
     int accentCustom = 0, accentColor = 0xB85F00;   // 0: màu nhấn của Windows
@@ -40,18 +41,12 @@ struct Settings {
     int toolFrom = 1, toolTo = 0;
 };
 
-struct Hotkey { const wchar_t* name; unsigned modifiers; unsigned key; };
-extern const Hotkey kHotkeys[];          // key == 0 và modifiers != 0: chỉ bấm phím bổ trợ
-extern const int kHotkeyCount;
-extern const Hotkey kMechanismKeys[];
-extern const int kMechanismKeyCount;
-extern const Hotkey kRestoreKeys[];
-extern const int kRestoreKeyCount;
 extern const wchar_t* const kMethods[];
 extern const int kMethodCount;
 extern const wchar_t* const kCharsets[];
 extern const int kCharsetCount;
 constexpr int kPopupPositionCount = 5;
+constexpr int kZooms[] = {100, 110, 125, 150, 175};   // cỡ cửa sổ, phần trăm
 
 int inkFor(int color);   // chữ đen hoặc trắng, dễ đọc trên nền color
 

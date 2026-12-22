@@ -15,6 +15,7 @@ Mở LTAKey thì bảng điều khiển hiện ra (bỏ được trong mục H�
 Bấm chuột phải vào biểu tượng, chọn "Cài đặt..." (hoặc mở LTAKey.exe lần nữa) để đổi cài đặt.
 Mục "Giao diện" chọn nền sáng, tối hoặc theo Windows, màu nhấn và màu biểu tượng khay.
 Cài đặt lưu trong `settings.ini`, `macro.txt`, `apps.txt` và `keymap.txt` cạnh `LTAKey.exe`.
+Bấm vào ô phím tắt rồi bấm tổ hợp phím mới để đổi; Delete để bỏ, Esc để giữ phím cũ. Cỡ cửa sổ đổi được trong mục "Giao diện".
 Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "Phím tắt".
 
 ## Đóng gói
@@ -30,6 +31,16 @@ Bấm chuột phải vào biểu tượng khay để chọn luôn tắt hoặc l
 đang dùng, hoặc sửa danh sách trong mục "Ứng dụng". Danh sách còn đặt
 được bảng mã, kiểu gõ, gõ tắt và cách gửi phím, ví dụ `winword.exe = on charset=tcvn3`. Alt+Z trong ứng dụng có quy tắc riêng
 chỉ có tác dụng tới khi chuyển sang ứng dụng khác.
+
+Quy tắc có thể kèm tiêu đề cửa sổ, ví dụ `chrome.exe "*Google Docs*;*Gmail*" = off`. Quy tắc này đè lên quy tắc chung của ứng dụng.
+
+## Gõ tắt
+
+`macro.txt`, mỗi dòng `từ_tắt||nội_dung`. Trong nội dung:
+
+- Một dấu `|` là chỗ đặt con trỏ sau khi thay, ví dụ `\frac{|}{}`. Khi đó phím vừa bấm (dấu cách, Enter, Tab) không được gõ thêm.
+  Nội dung có từ hai dấu `|` trở lên thì giữ nguyên; `%|%` là một dấu `|` thường.
+- `%dd/MM/yyyy%`, `%HH:mm%`, `%dddd%`... là ngày giờ lúc gõ.
 
 ## Hai cơ chế gõ
 
@@ -57,7 +68,7 @@ Hồ Ngọc Đức (`third_party/wordlist`). Không hiểu ngữ cảnh. Thêm t
 
 ## Chưa có
 
-Tự kiểm tra cập nhật, bảng mã VNU.
+Tự kiểm tra cập nhật, bảng mã VNU, chuyển mã file RTF.
 
 ## Giấy phép
 

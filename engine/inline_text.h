@@ -13,6 +13,7 @@ public:
         bool end = false;      // chốt chữ, không sửa nữa
         bool same = false;     // text không đổi so với trước phím này: không cần ghi lại
         std::u16string text;   // nội dung hiện tại của phần đang soạn
+        size_t left = 0;       // con trỏ đứng trước chừng này đơn vị cuối của text
     };
 
     explicit InlineText(Composer& c) : composer_(c) {}

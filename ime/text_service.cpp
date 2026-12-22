@@ -416,6 +416,17 @@ private:
         return hr;
     }
 
+    // Đặt con trỏ ở cuối range, hoặc trước left ký tự cuối (gõ tắt có dấu |)
+    static void placeCaret(ITfContext* context, TfEditCookie ec, ITfRange* range, size_t left) {
+        Ptr<ITfRange> caret;
+        if (FAILED(range->Clone(caret.put()))) return;
+        caret->Collapse(ec, TF_ANCHOR_END);
+        LONG moved = 0;
+        if (left && SUCCEEDED(caret->ShiftStart(ec, -static_cast<LONG>(left), &moved, nullptr))) caret->Collapse(ec, TF_ANCHOR_START);
+        TF_SELECTION s{caret.get(), {TF_AE_NONE, FALSE}};
+        context->SetSelection(ec, 1, &s);
+    }
+
     HRESULT write(ITfContext* context, TfEditCookie ec, const Step& step) {
         if (!composition_ && !step.text.empty() && !step.same) {
             auto insert = as<ITfInsertAtSelection>(context);
@@ -429,6 +440,7 @@ private:
             if (!started) {   // ứng dụng không cho soạn: chèn thẳng, từ này không sửa tiếp được
                 at.reset();
                 insert->InsertTextAtSelection(ec, 0, wide(step.text), static_cast<LONG>(step.text.size()), at.put());
+                if (step.left && at) placeCaret(context, ec, at.get(), step.left);
                 std::lock_guard<std::mutex> lock(g_engineLock);
                 text_.abandon();
                 return S_OK;
@@ -452,13 +464,8 @@ private:
                 if (step.end) look->Clear(ec, range.get());
                 else look->SetValue(ec, range.get(), &v);
             }
-            Ptr<ITfRange> caret;
             // Chốt chữ mà không đổi gì thì giữ nguyên con trỏ và vùng bôi đen của người dùng
-            if (!step.same && SUCCEEDED(hr) && SUCCEEDED(range->Clone(caret.put()))) {
-                caret->Collapse(ec, TF_ANCHOR_END);
-                TF_SELECTION s{caret.get(), {TF_AE_NONE, FALSE}};
-                context->SetSelection(ec, 1, &s);
-            }
+            if (!step.same && SUCCEEDED(hr)) placeCaret(context, ec, range.get(), step.left);
         }
         if (step.end) {
             composition_.reset();

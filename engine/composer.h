@@ -1,5 +1,6 @@
 // Theo dõi chữ đang gõ, ghép dấu (qua VietEngine) và gõ tắt.
 #pragma once
+#include <ctime>
 #include <istream>
 #include <map>
 #include <string>
@@ -33,6 +34,7 @@ private:
     std::u16string token() const;          // phần sau dấu cách cuối cùng
     const std::u16string* findMacro() const;
     Edit apply(const Edit& e, char16_t typed);
+    Edit expand(const std::u16string& content, const char16_t* tail);
     Edit change(const std::u16string& before, const std::u16string& after) const;
 
     // Chữ đã hiện trên màn hình kể từ lần reset gần nhất, luôn là Unicode.
@@ -44,6 +46,17 @@ private:
     bool rawValid_ = true;     // false khi đã xoá lùi nên không còn biết chắc phím gốc
     std::map<std::u16string, std::u16string> macros_;
 };
+
+// Nội dung gõ tắt sau khi thay %dd/MM/yyyy%... bằng ngày giờ và bỏ dấu | đánh dấu con trỏ.
+struct Expanded {
+    std::u16string text;
+    bool caret = false;
+    size_t after = 0;   // số đơn vị UTF-16 nằm sau con trỏ
+};
+Expanded expandMacro(const std::u16string& content, const std::tm& now);
+
+// Số lần bấm mũi tên trái để qua phần đuôi dài units: dấu tổ hợp và cặp thay thế tính là một
+size_t arrowsFor(const std::u16string& text, size_t units);
 
 Edit diff(const std::u16string& before, const std::u16string& after);
 std::u16string fromUtf8(const std::string& s);

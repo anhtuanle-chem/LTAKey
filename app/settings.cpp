@@ -5,27 +5,9 @@
 #include <fstream>
 #include <iterator>
 
+#include "hotkey.h"
+
 // Thứ tự các bảng dưới đây được lưu trong settings.ini, chỉ thêm vào cuối
-const Hotkey kHotkeys[] = {
-    {L"Alt+Z", MOD_ALT, 'Z'},
-    {L"Ctrl+Shift+Space", MOD_CONTROL | MOD_SHIFT, VK_SPACE},
-    {L"Ctrl+Alt+V", MOD_CONTROL | MOD_ALT, 'V'},
-    {L"-", 0, 0},
-    {L"Ctrl+Shift", MOD_CONTROL | MOD_SHIFT, 0},
-    {L"Ctrl+`", MOD_CONTROL, VK_OEM_3},
-};
-const int kHotkeyCount = static_cast<int>(std::size(kHotkeys));
-
-const Hotkey kMechanismKeys[] = {
-    {L"-", 0, 0},
-    {L"Ctrl+Alt+M", MOD_CONTROL | MOD_ALT, 'M'},
-    {L"Ctrl+Shift+Alt+M", MOD_CONTROL | MOD_SHIFT | MOD_ALT, 'M'},
-};
-const int kMechanismKeyCount = static_cast<int>(std::size(kMechanismKeys));
-
-const Hotkey kRestoreKeys[] = {{L"-", 0, 0}, {L"Esc", 0, VK_ESCAPE}, {L"Pause", 0, VK_PAUSE}};
-const int kRestoreKeyCount = static_cast<int>(std::size(kRestoreKeys));
-
 const wchar_t* const kMethods[] = {
     L"Telex", L"Telex + [ ] = ơ ư", L"Telex đơn giản", L"VNI", L"VIQR", L"Telex + VNI", L"Tự định nghĩa"};
 const int kMethodCount = static_cast<int>(std::size(kMethods));
@@ -62,9 +44,9 @@ const Field kFields[] = {
     {L"MacrosEnabled", &Settings::macrosEnabled, 1},
     {L"MacrosWhenOff", &Settings::macrosWhenOff, 1},
     {L"MacroClipboard", &Settings::macroClipboard, 1},
-    {L"Hotkey", &Settings::hotkey, kHotkeyCount - 1},
-    {L"MechanismKey", &Settings::mechanismKey, kMechanismKeyCount - 1},
-    {L"RestoreKey", &Settings::restoreKey, kRestoreKeyCount - 1},
+    {L"HotkeyCode", &Settings::hotkey, 0xFFF},
+    {L"MechanismCode", &Settings::mechanismKey, 0xFFF},
+    {L"RestoreCode", &Settings::restoreKey, 0xFFF},
     {L"FnModifiers", &Settings::fnModifiers, 15},
     {L"FnKeys", &Settings::fnKeys, 0xFFF},
     {L"F4Charset", &Settings::f4Charset, kCharsetCount - 1},
@@ -79,6 +61,7 @@ const Field kFields[] = {
     {L"RememberPerApp", &Settings::rememberPerApp, 1},
     {L"SpecialCases", &Settings::specialCases, 1},
     {L"GameMode", &Settings::gameMode, 1},
+    {L"Zoom", &Settings::zoom, static_cast<int>(std::size(kZooms)) - 1},
     {L"ColorV", &Settings::colorV, 0xFFFFFF},
     {L"ColorE", &Settings::colorE, 0xFFFFFF},
     {L"InkV", &Settings::inkV, 0xFFFFFF},
@@ -89,6 +72,13 @@ const Field kFields[] = {
     {L"ToolFrom", &Settings::toolFrom, kCharsetCount - 1},
     {L"ToolTo", &Settings::toolTo, kCharsetCount - 1},
 };
+
+// Tới bản 1.2 phím tắt được lưu bằng số thứ tự trong một danh sách có sẵn
+constexpr UINT kC = MOD_CONTROL, kS = MOD_SHIFT, kA = MOD_ALT;
+constexpr int kOldHotkeys[] = {packHotkey(kA, 'Z'), packHotkey(kC | kS, VK_SPACE), packHotkey(kC | kA, 'V'), 0,
+                               packHotkey(kC | kS, 0), packHotkey(kC, VK_OEM_3)};
+constexpr int kOldMechanismKeys[] = {0, packHotkey(kC | kA, 'M'), packHotkey(kC | kS | kA, 'M')};
+constexpr int kOldRestoreKeys[] = {0, VK_ESCAPE, VK_PAUSE};
 
 std::wstring exePath() {
     wchar_t path[32768];
@@ -126,6 +116,17 @@ Settings loadSettings() {
         int v = static_cast<int>(GetPrivateProfileIntW(kSection, f.key, s.*f.member, file.c_str()));
         if (v >= 0 && v <= f.max) s.*f.member = v;
     }
+    auto readKey = [&](const wchar_t* key, const wchar_t* oldKey, const int* old, UINT count, bool single, int& code) {
+        if (static_cast<int>(GetPrivateProfileIntW(kSection, key, -1, file.c_str())) < 0) {
+            const UINT i = GetPrivateProfileIntW(kSection, oldKey, -1, file.c_str());
+            if (i < count) code = old[i];
+        } else if (code && !hotkeyAllowed(code, single)) {
+            code = 0;
+        }
+    };
+    readKey(L"HotkeyCode", L"Hotkey", kOldHotkeys, static_cast<UINT>(std::size(kOldHotkeys)), false, s.hotkey);
+    readKey(L"MechanismCode", L"MechanismKey", kOldMechanismKeys, static_cast<UINT>(std::size(kOldMechanismKeys)), false, s.mechanismKey);
+    readKey(L"RestoreCode", L"RestoreKey", kOldRestoreKeys, static_cast<UINT>(std::size(kOldRestoreKeys)), true, s.restoreKey);
     // Bản cũ tự chọn màu chữ theo màu nền
     if (static_cast<int>(GetPrivateProfileIntW(kSection, L"InkV", -1, file.c_str())) < 0) s.inkV = inkFor(s.colorV);
     if (static_cast<int>(GetPrivateProfileIntW(kSection, L"InkE", -1, file.c_str())) < 0) s.inkE = inkFor(s.colorE);

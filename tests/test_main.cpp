@@ -5,6 +5,7 @@
 #include <sstream>
 
 #include "app_rules.h"
+#include "chord.h"
 #include "composer.h"
 #include "inline_text.h"
 #include "spelling.h"
@@ -80,6 +81,60 @@ void testAppRules() {
     expect(again.find(L"winword.exe").charset == 1, "doi che do van giu bang ma");
     expect(AppRules::parse(L"code.exe=off\r\nx.exe=sai", &bad).find(L"code.exe").mode == AppMode::Off && bad == 2, "bao dong sai");
     expect(kCharsetKeyCount == vk::kCharsetTotal && kMethodKeyCount == vk::kInputMethodCount, "du ten bang ma, kieu go");
+}
+
+void testMacroExtras() {
+    std::tm t{};
+    t.tm_year = 126; t.tm_mon = 11; t.tm_mday = 5; t.tm_wday = 6; t.tm_hour = 15; t.tm_min = 4; t.tm_sec = 9;
+    auto text = [&](const char16_t* s) { return vk::expandMacro(s, t).text; };
+    expect(text(u"%dd/MM/yyyy%") == u"05/12/2026", "ngay");
+    expect(text(u"%dddd, d-M-yy% %HH:mm:ss% %h:mm tt%") == u"Thứ bảy, 5-12-26 15:04:09 3:04 PM", "cac kieu ngay gio");
+    expect(text(u"giam 50% cho %ten% 100%") == u"giam 50% cho %ten% 100%", "% thuong");
+    expect(text(u"5% d %") == u"5% d %" && text(u"%%") == u"%%", "% co dau cach");
+    vk::Expanded e = vk::expandMacro(u"\\frac{|}{}", t);
+    expect(e.text == u"\\frac{}{}" && e.caret && e.after == 3, "con tro");
+    e = vk::expandMacro(u"|x| || y", t);
+    expect(e.text == u"|x| || y" && !e.caret, "nhieu dau | giu nguyen");
+    e = vk::expandMacro(u"a%|%b", t);
+    expect(e.text == u"a|b" && !e.caret, "dau | thuong");
+    e = vk::expandMacro(u"xong|", t);
+    expect(e.text == u"xong" && e.caret && e.after == 0, "con tro o cuoi");
+    expect(vk::arrowsFor(u"e\u0302\u0301x", 4) == 2 && vk::arrowsFor(u"ab\xD83D\xDE00", 3) == 2, "so mui ten");
+
+    std::istringstream macros("fr||fr(|) ế\n");
+    vk::Composer c;
+    c.loadMacros(macros);
+    c.charset = vk::Charset::Compound;
+    c.key(u'f'); c.key(u'r');
+    vk::Edit k = c.key(u' ');
+    expect(k.caret && k.backspaces == 2 && k.insert.substr(0, 5) == u"fr() " && k.left == k.insert.size() - 3, "phan sua co con tro");
+    c.key(u'f'); c.key(u'r');
+    k = c.delimiter(true);
+    expect(k.caret && k.left && !c.newLine(), "Enter bi bo khi co con tro");
+    vk::InlineText in(c);
+    in.key(u'f'); in.key(u'r');
+    vk::InlineText::Step s = in.delimiter(true);
+    expect(s.eat && s.end && s.left == k.left && s.text == k.insert, "co con tro o co che IME");
+
+    ChordTracker chord;
+    chord.press(0, 1); chord.press(1, 2);
+    expect(chord.release(1) == 3 && chord.release(2) == 0, "Ctrl+Shift mot lan");
+    chord.press(0, 1); chord.press(1, 2); chord.press(3, 0);
+    expect(chord.release(1) == 0, "bam phim khac thi thoi");
+    chord.press(0, 1); chord.press(1, 2); chord.press(3, 4);
+    expect(chord.release(4) == 7, "ba phim khac hai phim");
+    chord.press(0, 2);
+    expect(chord.release(2) == 0, "mot phim khong tinh");
+
+    int bad = -1;
+    AppRules r = AppRules::parse(L"chrome.exe = on charset=viqr\r\nChrome.exe \"*Google Docs*; a=b?\" = off fix=2\r\n\"C:\\x y.exe\" = off\r\n", &bad);
+    expect(bad == 0 && r.all().size() == 3, "doc quy tac co tieu de");
+    AppRule w = r.find(L"chrome.exe", L"Bai viet - GOOGLE DOCS - Chrome");
+    expect(w.mode == AppMode::Off && w.suggestFix == 2 && w.charset == 3, "tieu de de len quy tac chung");
+    expect(r.find(L"chrome.exe", L"a=bc").mode == AppMode::Off && r.find(L"chrome.exe", L"a=bcd").mode == AppMode::On, "mau ? va nhieu mau");
+    expect(r.find(L"chrome.exe").mode == AppMode::On && r.find(L"x y.exe").mode == AppMode::Off, "khong co tieu de");
+    expect(r.usesTitles(L"chrome.exe") && !r.usesTitles(L"x y.exe"), "co mau tieu de");
+    expect(AppRules::parse(r.serialize(), &bad).serialize() == r.serialize() && bad == 0, "luu tieu de");
 }
 
 void testNewOptions() {
@@ -259,6 +314,7 @@ int main() {
     testSpelling();
     testInline();
     testAppRules();
+    testMacroExtras();
     testNewOptions();
     vk::Composer c;
     std::istringstream macros("\\=||\xE2\x87\x8C\n\\dow||\\downarrow\n");

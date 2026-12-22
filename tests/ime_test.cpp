@@ -166,7 +166,7 @@ int wmain(int argc, wchar_t** argv) {
     s.on = 1;
     s.tables = 1;
     s.restoreKey = VK_ESCAPE;
-    publish(s, L"vn||Việt Nam\r\n\\=||⇌\r\n");
+    publish(s, L"vn||Việt Nam\r\n\\=||⇌\r\nfr||fr(|)é\r\n");
     service->ActivateEx(g_mgr, id, 0);
 
     check("tieengs Vieetj dduwowngf", L"tiếng Việt đường");
@@ -177,6 +177,8 @@ int wmain(int argc, wchar_t** argv) {
     check("as<<<bf", L"bf");
     check("tieengs~ as", L"tieengs á");
     check("ab{as", L"aáb");
+    check("fr as", L"fr(á)é");      // con trỏ ở chỗ dấu |, dấu cách bị bỏ
+    check("fr\nx fr b", L"fr(x fr(b)é)é");
     check("a1 12 as2", L"a1 12 á2");
     SendMessageW(g_edit, EM_SETSEL, 0, -1);
     check("ddi", L"đi");

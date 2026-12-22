@@ -30,7 +30,11 @@ InlineText::Step InlineText::key(char16_t ch) {
         return active() ? finish(false, true) : Step{};
     }
     if (!apply(e)) return stop();
-    if (ch == u' ') return finish(true, false);   // gõ tắt, hoặc từ vừa được khôi phục
+    if (ch == u' ') {   // gõ tắt, hoặc từ vừa được khôi phục
+        Step s = finish(true, false);
+        s.left = e.left;
+        return s;
+    }
     return {true, false, false, text_};
 }
 
@@ -51,7 +55,9 @@ InlineText::Step InlineText::delimiter(bool enter) {
     Edit e = composer_.delimiter(enter);
     if (!active()) return {};
     bool same = e.passThrough || !apply(e);
-    return finish(false, same);
+    Step s = finish(!same && e.caret, same);
+    if (!same) s.left = e.left;
+    return s;
 }
 
 InlineText::Step InlineText::restore() {

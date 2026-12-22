@@ -12,6 +12,8 @@
 #include "apps_window.h"
 #include "composer.h"
 #include "convert_window.h"
+#include "chord.h"
+#include "hotkey.h"
 #include "ime_control.h"
 #include "inline_text.h"
 #include "macro_window.h"
@@ -43,12 +45,18 @@ AppRules g_rules;
 SendOptions g_send;             // cách gửi phím cho ứng dụng hiện tại
 std::wstring g_app;             // ứng dụng đang gõ, vd. "code.exe"
 HWND g_foreground;              // cửa sổ đã xử lý gần nhất
+HWND g_appWindow;               // như trên, trừ thanh tác vụ và cửa sổ của LTAKey
 bool g_vietnamese = true;       // chế độ chung, cho ứng dụng không có quy tắc riêng
 vk::Speller g_speller;
 std::wstring g_hint;            // lời nhắc chính tả đang chờ hiện
 bool g_gameRunning = false;
 bool g_useHook = true;          // false: IME lo việc gõ, hook chỉ theo dõi phím tắt
-bool g_chordArmed = false;      // đang giữ đủ phím bổ trợ của phím chuyển kiểu Ctrl+Shift
+ChordTracker g_chord;           // phím chuyển chỉ gồm phím bổ trợ, kiểu Ctrl+Shift
+bool g_keysPaused = false;      // cửa sổ cài đặt đang chờ bấm phím tắt mới
+std::wstring g_title;           // tiêu đề cửa sổ, chỉ đọc khi ứng dụng có quy tắc theo tiêu đề
+AppRule g_rule;                 // quy tắc đang áp dụng
+HWINEVENTHOOK g_titleWatch;
+DWORD g_titleProcess = 0;
 UINT g_taskbarCreated;
 
 void foregroundChanged(HWND window);
@@ -98,7 +106,7 @@ void hintSpelling() {
 void followKey(const KBDLLHOOKSTRUCT& k) {
     if (!g_settings.spellHint || !composer().vietnamese || g_gameRunning ||
         down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) return resetTyping();
-    if (g_settings.restoreKey && k.vkCode == kRestoreKeys[g_settings.restoreKey].key) shadow().restore();
+    if (g_settings.restoreKey && k.vkCode == hotkeyKey(g_settings.restoreKey)) shadow().restore();
     else if (k.vkCode == VK_BACK) shadow().backspace();
     else if (k.vkCode == VK_RETURN || k.vkCode == VK_TAB) shadow().delimiter(k.vkCode == VK_RETURN);
     else if (char16_t ch = toChar(k)) {
@@ -111,6 +119,7 @@ void followKey(const KBDLLHOOKSTRUCT& k) {
 
 // Trả về true nếu chặn phím gốc
 bool handleKey(const KBDLLHOOKSTRUCT& k) {
+    if (g_keysPaused) return false;
     switch (k.vkCode) {
         case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: case VK_CAPITAL:
             return false;
@@ -126,7 +135,7 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
         resetTyping();
         return false;
     }
-    if (g_settings.restoreKey && k.vkCode == kRestoreKeys[g_settings.restoreKey].key) {
+    if (g_settings.restoreKey && k.vkCode == hotkeyKey(g_settings.restoreKey)) {
         vk::Edit e = composer().restoreWord();
         resetTyping();
         if (e.passThrough) return false;
@@ -142,7 +151,7 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
     if (k.vkCode == VK_RETURN || k.vkCode == VK_TAB) {
         vk::Edit e = composer().delimiter(k.vkCode == VK_RETURN);
         if (e.passThrough) return false;
-        sendEdit(g_window, e, g_send, static_cast<WORD>(k.vkCode));
+        sendEdit(g_window, e, g_send, e.caret ? 0 : static_cast<WORD>(k.vkCode));
         return true;
     }
     char16_t ch = toChar(k);
@@ -159,18 +168,18 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
 
 // Phím chuyển chỉ gồm phím bổ trợ (Ctrl+Shift): tính khi nhả ra mà chưa bấm phím nào khác
 void trackChord(DWORD vkCode, bool press) {
-    const Hotkey& h = kHotkeys[g_settings.hotkey];
-    if (h.key || !h.modifiers) return;
-    bool ctrl = vkCode == VK_LCONTROL || vkCode == VK_RCONTROL;
-    bool shift = vkCode == VK_LSHIFT || vkCode == VK_RSHIFT;
-    if (press) {
-        // Trạng thái của chính phím này chưa được cập nhật lúc hook chạy
-        if (ctrl || shift) g_chordArmed = down(ctrl ? VK_SHIFT : VK_CONTROL) && !down(VK_MENU);
-        else g_chordArmed = false;
-    } else if ((ctrl || shift) && g_chordArmed) {
-        g_chordArmed = false;
-        PostMessageW(g_window, WM_HOTKEY, kHotkeyToggle, 0);
+    const UINT self = modifierOf(vkCode);
+    if (!press) {
+        const int chord = packHotkey(g_chord.release(self), 0);
+        if (!chord || g_keysPaused) return;
+        if (chord == g_settings.hotkey) PostMessageW(g_window, WM_HOTKEY, kHotkeyToggle, 0);
+        else if (chord == g_settings.mechanismKey) PostMessageW(g_window, WM_HOTKEY, kHotkeyMechanism, 0);
+        return;
     }
+    // Trạng thái của chính phím này chưa được cập nhật lúc hook chạy
+    const UINT held = (down(VK_CONTROL) ? MOD_CONTROL : 0) | (down(VK_SHIFT) ? MOD_SHIFT : 0) | (down(VK_MENU) ? MOD_ALT : 0) |
+                      (down(VK_LWIN) || down(VK_RWIN) ? MOD_WIN : 0);
+    g_chord.press(held & ~self, self);
 }
 
 LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -189,7 +198,7 @@ LRESULT CALLBACK mouseProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION &&
         (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN)) {
         resetTyping();
-        g_chordArmed = false;
+        g_chord.cancel();
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
@@ -259,8 +268,7 @@ void updateTray() {
     std::wstring tip = vi ? T(L"LTAKey: tiếng Việt", L"LTAKey: Vietnamese") : L"LTAKey: English";
     int charset = static_cast<int>(composer().charset);
     if (charset) tip += std::wstring(L", ") + kCharsets[charset];
-    const Hotkey& hotkey = kHotkeys[g_settings.hotkey];
-    if (hotkey.modifiers) tip += std::wstring(L" (") + hotkey.name + L")";
+    if (g_settings.hotkey) tip += L" (" + hotkeyName(g_settings.hotkey) + L")";
     g_tray.update(vi, static_cast<COLORREF>(vi ? g_settings.colorV : g_settings.colorE),
                   static_cast<COLORREF>(vi ? g_settings.inkV : g_settings.inkE), tip);
 }
@@ -269,7 +277,39 @@ void notify(const std::wstring& text) {
     if (g_settings.notify) g_tray.notify(text);
 }
 
-AppRule currentRule() { return g_settings.specialCases || g_settings.rememberPerApp ? g_rules.find(g_app) : AppRule{}; }
+AppRule currentRule() {
+    if (g_settings.specialCases) return g_rules.find(g_app, g_title);
+    return AppRule{g_settings.rememberPerApp ? g_rules.find(g_app).mode : AppMode::Default};   // chỉ phần nhớ chế độ V/E
+}
+
+bool titleRules() { return g_settings.specialCases && !g_app.empty() && g_rules.usesTitles(g_app); }
+
+void readTitle() {
+    wchar_t text[512] = L"";
+    // Tiêu đề do Windows giữ sẵn, đọc không phải chờ ứng dụng trả lời
+    if (titleRules() && g_appWindow) InternalGetWindowText(g_appWindow, text, static_cast<int>(std::size(text)));
+    g_title = text;
+}
+
+void applySettings();
+void titleChanged() {
+    readTitle();
+    // Nhiều ứng dụng đổi tiêu đề khi đang gõ, chỉ làm lại khi quy tắc thật sự khác
+    if (!(currentRule() == g_rule)) applySettings();
+}
+
+// Đổi thẻ trong trình duyệt không đổi cửa sổ, nên phải theo dõi tiêu đề của ứng dụng đang dùng
+void watchTitle() {
+    DWORD pid = 0;
+    if (titleRules() && g_appWindow) GetWindowThreadProcessId(g_appWindow, &pid);
+    if (pid == g_titleProcess) return;
+    if (g_titleWatch) UnhookWinEvent(g_titleWatch);
+    g_titleProcess = pid;
+    g_titleWatch = !pid ? nullptr : SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, nullptr,
+        [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+            if (window == g_appWindow && object == OBJID_WINDOW) titleChanged();
+        }, pid, 0, WINEVENT_OUTOFCONTEXT);
+}
 
 void publishIme() {
     if (!g_settings.mechanism && !imeInstalled()) return;
@@ -286,7 +326,7 @@ void publishIme() {
     s.foreignConsonants = g_settings.foreignConsonants;
     s.macros = c.macrosEnabled;
     s.autoCapitalize = c.autoCapitalize;
-    s.restoreKey = kRestoreKeys[g_settings.restoreKey].key;
+    s.restoreKey = hotkeyKey(g_settings.restoreKey);
     publishImeState(s);
 }
 
@@ -299,8 +339,10 @@ bool needsSuggestFix() {
 
 // Tính lại mọi thứ từ cài đặt chung và quy tắc của ứng dụng hiện tại
 void applySettings() {
-    AppRule rule = currentRule();
-    if (!g_settings.specialCases) rule = AppRule{rule.mode};   // chỉ còn phần nhớ chế độ V/E
+    readTitle();
+    watchTitle();
+    const AppRule rule = currentRule();
+    g_rule = rule;
     g_speller.modernTone = g_settings.modernTone != 0;
     vk::Composer& c = composer();
     vk::EngineOptions o;
@@ -323,18 +365,27 @@ void applySettings() {
     if (rule.send >= 0) g_send.mode = static_cast<SendMode>(rule.send);
     g_send.macroClipboard = g_settings.macroClipboard;
     g_send.suggestFix = !needsSuggestFix() ? 0 : g_settings.suggestFix2 ? 2 : g_settings.suggestFix1 ? 1 : 0;
+    if (rule.suggestFix >= 0) g_send.suggestFix = rule.suggestFix;
     g_useHook = !g_settings.mechanism || rule.engine == 0;
     publishIme();
     updateTray();
 }
 
 void foregroundChanged(HWND window) {
-    if (!window || window == g_foreground) return;
+    if (!window) return;
+    if (window == g_foreground) {
+        if (window == g_appWindow && titleRules()) titleChanged();   // tin báo đổi tiêu đề có thể đến trễ hơn phím
+        return;
+    }
     g_foreground = window;
     resetTyping();
     if (isShellOrSelf(window)) return;
+    g_appWindow = window;
     std::wstring app = appOf(window);
-    if (app == g_app) return;   // cửa sổ khác của cùng ứng dụng: giữ chế độ đang dùng
+    if (app == g_app) {   // cửa sổ khác của cùng ứng dụng: giữ chế độ đang dùng
+        if (titleRules()) titleChanged();
+        return;
+    }
     g_app = app;
     applySettings();
 }
@@ -347,7 +398,9 @@ void saveRules() {
 // Trong ứng dụng có quy tắc riêng, bật/tắt chỉ có tác dụng tới khi rời ứng dụng đó,
 // trừ khi đang bật "Nhớ chế độ V/E theo ứng dụng"
 void setVietnamese(bool on) {
-    if (g_settings.rememberPerApp && !g_app.empty() && !textEditorOpen() && !appsWindowOpen()) {
+    // Quy tắc theo tiêu đề đã định V/E thì chỉ bật/tắt tạm, không nhớ vào quy tắc chung của ứng dụng
+    const bool byTitle = titleRules() && currentRule().mode != g_rules.find(g_app).mode;
+    if (g_settings.rememberPerApp && !byTitle && !g_app.empty() && !textEditorOpen() && !appsWindowOpen()) {
         g_rules.setMode(g_app, on ? AppMode::On : AppMode::Off);
         saveRules();
     } else if (currentRule().mode == AppMode::Default) {
@@ -434,11 +487,13 @@ void applyTheme() {
 void editAppsText() {
     showTextEditor(g_instance, T(L"Cài đặt riêng theo ứng dụng", L"Per-app settings"),
                    T(L"Mỗi dòng: tên.exe = các mục, cách nhau bằng dấu cách. Ví dụ: winword.exe = on charset=tcvn3\n"
-                     L"on | off    macro=on|off    send=batch|single|clipboard    engine=hook\n"
+                     L"Theo tiêu đề cửa sổ: chrome.exe \"*Google Docs*;*Gmail*\" = off\n"
+                     L"on | off    macro=on|off    send=batch|single|clipboard    engine=hook    fix=off|1|2\n"
                      L"method=telex|telex[]|telexdongian|vni|viqr|telexvni|tudinhnghia\n"
                      L"charset=unicode|tcvn3|vni|viqr|tohop|cp1258|ncr|ncrhex|utf8|viscii|vps|...",
                      L"One per line: name.exe = items separated by spaces. Example: winword.exe = on charset=tcvn3\n"
-                     L"on | off    macro=on|off    send=batch|single|clipboard    engine=hook\n"
+                     L"By window title: chrome.exe \"*Google Docs*;*Gmail*\" = off\n"
+                     L"on | off    macro=on|off    send=batch|single|clipboard    engine=hook    fix=off|1|2\n"
                      L"method=telex|telex[]|telexdongian|vni|viqr|telexvni|tudinhnghia\n"
                      L"charset=unicode|tcvn3|vni|viqr|tohop|cp1258|ncr|ncrhex|utf8|viscii|vps|..."),
                    g_rules.serialize(), [](const std::wstring& text, int& bad) -> std::wstring {
@@ -533,8 +588,9 @@ void convertClipboard() {
 
 // ---- Phím tắt ----
 
-bool registerKey(int id, const Hotkey& h) {
-    return !h.key || RegisterHotKey(g_window, id, h.modifiers | MOD_NOREPEAT, h.key);
+// Phím chỉ gồm phím bổ trợ do trackChord theo dõi, không cần đăng ký
+bool registerKey(int id, int code) {
+    return !hotkeyKey(code) || RegisterHotKey(g_window, id, hotkeyModifiers(code) | MOD_NOREPEAT, hotkeyKey(code));
 }
 
 // Trả về danh sách phím không đăng ký được vì ứng dụng khác đang dùng
@@ -551,6 +607,21 @@ std::wstring registerFnKeys(const Settings& s) {
         if (!RegisterHotKey(g_window, kHotkeyFn + i, mods, VK_F1 + i)) failed += L" F" + std::to_wstring(i + 1);
     }
     return failed;
+}
+
+void pauseKeys(bool pause) {
+    if (pause == g_keysPaused) return;
+    g_keysPaused = pause;
+    g_chord.cancel();
+    resetTyping();
+    for (int id : {kHotkeyToggle, kHotkeyMechanism}) UnregisterHotKey(g_window, id);
+    if (pause) {
+        for (int i = 0; i < 12; ++i) UnregisterHotKey(g_window, kHotkeyFn + i);
+        return;
+    }
+    registerKey(kHotkeyToggle, g_settings.hotkey);
+    registerKey(kHotkeyMechanism, g_settings.mechanismKey);
+    registerFnKeys(g_settings);
 }
 
 // Áp dụng cơ chế đang chọn. Trả về câu báo lỗi và quay lại hook nếu không dùng được IME.
@@ -643,19 +714,19 @@ void updateGameTimer() {
 }
 
 std::wstring saveSettingsForm(const Settings& s, bool autostart) {
-    if (s.hotkey != g_settings.hotkey) {
-        UnregisterHotKey(g_window, kHotkeyToggle);
-        if (!registerKey(kHotkeyToggle, kHotkeys[s.hotkey])) {
-            registerKey(kHotkeyToggle, kHotkeys[g_settings.hotkey]);
-            return std::wstring(T(L"Phím ", L"The shortcut ")) + kHotkeys[s.hotkey].name +
-                   T(L" đang được ứng dụng khác dùng. Hãy chọn phím khác.", L" is used by another app.");
-        }
-    }
-    if (s.mechanismKey != g_settings.mechanismKey) {
-        UnregisterHotKey(g_window, kHotkeyMechanism);
-        if (!registerKey(kHotkeyMechanism, kMechanismKeys[s.mechanismKey])) {
-            registerKey(kHotkeyMechanism, kMechanismKeys[g_settings.mechanismKey]);
-            return std::wstring(T(L"Phím ", L"The shortcut ")) + kMechanismKeys[s.mechanismKey].name +
+    if (s.hotkey != g_settings.hotkey || s.mechanismKey != g_settings.mechanismKey) {
+        // Nhả cả hai trước, vì người dùng có thể đổi chỗ hai phím cho nhau
+        auto registerBoth = [](const Settings& from) -> int {   // trả về phím không đăng ký được
+            for (int id : {kHotkeyToggle, kHotkeyMechanism}) UnregisterHotKey(g_window, id);
+            const bool first = registerKey(kHotkeyToggle, from.hotkey), second = registerKey(kHotkeyMechanism, from.mechanismKey);
+            return !first ? from.hotkey : !second ? from.mechanismKey : 0;
+        };
+        // Phím chức năng có thể đang giữ đúng phím vừa chọn, đăng ký lại ở dưới
+        for (int i = 0; i < 12; ++i) UnregisterHotKey(g_window, kHotkeyFn + i);
+        if (const int failed = registerBoth(s)) {
+            registerBoth(g_settings);
+            registerFnKeys(g_settings);
+            return T(L"Phím ", L"The shortcut ") + hotkeyName(failed) +
                    T(L" đang được ứng dụng khác dùng. Hãy chọn phím khác.", L" is used by another app.");
         }
     }
@@ -665,6 +736,7 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
     g_settings.toolFrom = from;
     g_settings.toolTo = to;
     applyTheme();
+    setUiZoom(kZooms[g_settings.zoom]);
     setEnglishUi(g_settings.englishUi);
     std::wstring imeError = applyMechanism();
     updateGameTimer();
@@ -683,7 +755,7 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
 void openSettings() {
     showSettingsWindow(g_instance, g_settings, autostartEnabled(),
                        {saveSettingsForm, editMacros, editApps, editKeyMap, openConverter, checkSpelling,
-                        [] { PostMessageW(g_window, WM_COMMAND, kMenuExit, 0); }, imeInstalled, imeOutdated, setupIme});
+                        [] { PostMessageW(g_window, WM_COMMAND, kMenuExit, 0); }, imeInstalled, imeOutdated, setupIme, pauseKeys});
 }
 
 HMENU radioMenu(UINT base, const wchar_t* const* names, int count, int current) {
@@ -695,9 +767,8 @@ HMENU radioMenu(UINT base, const wchar_t* const* names, int count, int current) 
 
 void showMenu() {
     HMENU menu = CreatePopupMenu();
-    const Hotkey& hotkey = kHotkeys[g_settings.hotkey];
     std::wstring label = T(L"Gõ tiếng Việt", L"Vietnamese typing");
-    if (hotkey.modifiers) label += std::wstring(L"\t") + hotkey.name;
+    if (g_settings.hotkey) label += L"\t" + hotkeyName(g_settings.hotkey);
     AppendMenuW(menu, MF_STRING | (composer().vietnamese ? MF_CHECKED : 0), kMenuToggle, label.c_str());
     if (!g_app.empty()) {
         // Khoá khi đang sửa danh sách, vì cửa sổ đó sẽ ghi đè lúc lưu
@@ -873,6 +944,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
         mutex = CreateMutexW(nullptr, TRUE, mutexName);
     }
     applyTheme();
+    setUiZoom(kZooms[g_settings.zoom]);
     setEnglishUi(g_settings.englishUi);
     g_vietnamese = g_settings.startVietnamese;
     g_rules = AppRules::parse(readText(dataPath(L"apps.txt")));
@@ -916,8 +988,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     }
     upgradeAutostart();
     foregroundChanged(GetForegroundWindow());
-    registerKey(kHotkeyToggle, kHotkeys[g_settings.hotkey]);
-    registerKey(kHotkeyMechanism, kMechanismKeys[g_settings.mechanismKey]);
+    registerKey(kHotkeyToggle, g_settings.hotkey);
+    registerKey(kHotkeyMechanism, g_settings.mechanismKey);
     registerFnKeys(g_settings);
     updateGameTimer();
     if (g_settings.showSettingsOnStart && !byWindows) openSettings();
@@ -932,5 +1004,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     UnhookWindowsHookEx(g_keyboard);
     if (g_mouse) UnhookWindowsHookEx(g_mouse);
     if (focus) UnhookWinEvent(focus);
+    if (g_titleWatch) UnhookWinEvent(g_titleWatch);
     return 0;
 }

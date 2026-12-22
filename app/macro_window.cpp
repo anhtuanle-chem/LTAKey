@@ -92,8 +92,8 @@ private:
         SendMessageW(list, WM_SETREDRAW, TRUE, 0);
         InvalidateRect(list, nullptr, TRUE);
         SetWindowTextW(item(kCount), (std::to_wstring(macros_.size()) +
-            T(L" mục. Gõ từ tắt rồi bấm dấu cách, Enter hoặc Tab để thay.",
-              L" items. Type the shortcut, then Space, Enter or Tab to replace it.")).c_str());
+            T(L" mục. Trong nội dung: | là chỗ đặt con trỏ, %dd/MM/yyyy HH:mm% là ngày giờ.",
+              L" items. In the content, | places the cursor and %dd/MM/yyyy HH:mm% is the time.")).c_str());
         update();
     }
 
