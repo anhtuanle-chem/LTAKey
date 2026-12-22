@@ -1,9 +1,10 @@
-// Dữ liệu LTAKey.exe gửi cho DLL IME qua HKCU\Software\LTAKey (ứng dụng Store cũng đọc được).
+// Dữ liệu LTAKey.exe gửi cho DLL IME qua HKCU\Software\LTAKeyIme (ứng dụng Store cũng đọc được).
 // LTAKey.exe tính sẵn cài đặt có hiệu lực cho ứng dụng đang dùng; DLL chỉ việc làm theo.
 #pragma once
 #include <windows.h>
 
-constexpr wchar_t kImeKey[] = L"Software\\LTAKey";
+constexpr wchar_t kImeKey[] = L"Software\\LTAKeyIme";
+constexpr wchar_t kImeOldKey[] = L"Software\\LTAKey";   // DLL tới bản 1.0.2 đọc ở đây
 constexpr wchar_t kImeStateValue[] = L"State";       // REG_BINARY, ImeState
 constexpr wchar_t kImeMacrosValue[] = L"Macros";     // REG_SZ, nội dung macro.txt
 constexpr wchar_t kImeKeyMapValue[] = L"KeyMap";     // REG_SZ, nội dung keymap.txt

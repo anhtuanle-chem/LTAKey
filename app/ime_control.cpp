@@ -144,6 +144,8 @@ std::wstring elevatedError(int code) {
 }
 
 bool writeValue(const wchar_t* name, DWORD type, const void* data, DWORD size) {
+    // Ứng dụng mở từ trước khi cập nhật vẫn giữ DLL cũ, nên ghi cả khoá cũ cho chúng
+    RegSetKeyValueW(HKEY_CURRENT_USER, kImeOldKey, name, type, data, size);
     return RegSetKeyValueW(HKEY_CURRENT_USER, kImeKey, name, type, data, size) == ERROR_SUCCESS;
 }
 
