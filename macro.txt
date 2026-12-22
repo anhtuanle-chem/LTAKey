@@ -1,0 +1,7 @@
+<<Gõ tắt: từ_tắt||nội_dung, lưu dạng UTF-8>>
+\=||⇌
+\app||\approx
+\dow||\downarrow
+\long||\Longrightarrow
+\ti||\times
+\up||\uparrow
