@@ -32,7 +32,8 @@ Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "Ph
     powershell -ExecutionPolicy Bypass -File .\package.ps1
 
 Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
-Số phiên bản lấy từ `CMakeLists.txt`.
+Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.3.5`:
+nút "Kiểm tra cập nhật" trong mục "Thông tin" so tag của bản phát hành mới nhất với bản đang chạy.
 Muốn gói có chữ ký thì chạy `create-cert.ps1` một lần trước.
 
 ## Theo từng ứng dụng

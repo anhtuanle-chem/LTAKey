@@ -30,11 +30,13 @@ public:
     static bool handleMessage(MSG* msg);   // gọi trong vòng lặp message chính
 
 protected:
+    static constexpr UINT kPosted = WM_APP + 20;
     virtual void build() = 0;                      // tạo các ô khi mở
     virtual void command(int id, int code) = 0;
     virtual void notify(NMHDR*) {}
     virtual void drawRow(const DRAWITEMSTRUCT&) const {}   // một dòng của LISTBOX tự vẽ
     virtual void listKey(int) {}                           // phím bấm trong LISTBOX
+    virtual void posted(WPARAM, LPARAM) {}                 // kết quả từ luồng khác, gửi bằng kPosted
     virtual void recordingKey(bool) {}                     // bắt đầu, kết thúc chờ bấm phím tắt mới
 
     HWND add(const wchar_t* cls, const wchar_t* text, DWORD style, int id, int x, int y, int w, int h,

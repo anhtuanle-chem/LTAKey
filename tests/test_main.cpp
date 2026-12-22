@@ -9,6 +9,7 @@
 #include "composer.h"
 #include "inline_text.h"
 #include "spelling.h"
+#include "version.h"
 
 namespace {
 int failures = 0, total = 0;
@@ -60,6 +61,16 @@ void check(vk::Composer& c, const char* keys, const char16_t* want) {
 void expect(bool ok, const char* what) {
     ++total;
     if (!ok) { ++failures; std::printf("FAIL %s\n", what); }
+}
+
+void testVersion() {
+    expect(parseVersion("1.3.5") && parseVersion("v1.3.5") == parseVersion("1.3.5") && versionText(parseVersion("v1.3.5")) == L"1.3.5", "doc phien ban");
+    expect(parseVersion("1.3.10") > parseVersion("1.3.9") && parseVersion("1.10.0") > parseVersion("1.9.99") && parseVersion("2.0.0") > parseVersion("1.99.99"), "so phien ban");
+    for (const char* bad : {"", "v", "1", "1.3", "1.3.", "1..3", "1.3.5-beta", "1.3.5.6", "a.b.c", "999.0.0", "1.99999999999.0"})
+        expect(!parseVersion(bad), bad);
+    expect(releaseVersion("{\"body\":\"x \\\"tag_name\\\": \\\"v9.9.9\\\"\",\"tag_name\" : \"v1.4.0\"}") == parseVersion("1.4.0"), "tag_name");
+    for (const char* bad : {"", "{}", "{\"tag_name\"", "{\"tag_name\":", "{\"tag_name\":null}", "{\"tag_name\":\"v1.4.0", "{\"tag_name\":\"nightly\"}"})
+        expect(!releaseVersion(bad), bad);
 }
 
 void testAppRules() {
@@ -314,6 +325,7 @@ int main() {
     testSpelling();
     testInline();
     testAppRules();
+    testVersion();
     testMacroExtras();
     testNewOptions();
     vk::Composer c;

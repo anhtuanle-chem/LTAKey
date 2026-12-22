@@ -652,6 +652,9 @@ LRESULT CALLBACK Dialog::proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 SetFocus(self->focus_);
             }
             return 0;
+        case kPosted:
+            self->posted(wParam, lParam);
+            return 0;
         case WM_NCDESTROY:
             g_dialogs.erase(std::remove(g_dialogs.begin(), g_dialogs.end(), self), g_dialogs.end());
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);

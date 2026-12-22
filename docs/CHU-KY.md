@@ -12,7 +12,8 @@ do tác giả đóng gói và chưa bị sửa. Windows không nhận ra ngườ
 
 ## Quyền riêng tư
 
-- LTAKey không gửi thông tin nào qua mạng.
+- LTAKey chỉ nối mạng khi bạn bấm **Kiểm tra cập nhật** trong mục Thông tin: nó hỏi GitHub số phiên bản mới nhất và không gửi
+  kèm thông tin nào về bạn hay máy (GitHub vẫn thấy địa chỉ IP như khi mở một trang web). LTAKey không tự tải hay tự cài bản mới.
 - Bộ gõ phải nhận phím bấm để ghép dấu. Chữ đang gõ chỉ nằm trong bộ nhớ, không ghi ra file.
 - Cài đặt, bảng gõ tắt và quy tắc theo ứng dụng nằm cạnh `LTAKey.exe`. Khi dùng cơ chế IME, một bản sao của cài đặt đang
   dùng, bảng gõ tắt và bảng phím nằm ở `HKCU\Software\LTAKeyIme`.

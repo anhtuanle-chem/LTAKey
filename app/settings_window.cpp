@@ -10,6 +10,8 @@
 #include "theme.h"
 #include "tray.h"
 #include "ui.h"
+#include "update_check.h"
+#include "version.h"
 
 // CMake đưa số phiên bản vào
 #ifndef LTAKEY_VERSION
@@ -24,7 +26,7 @@ enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kLetterV, kOutlineV, kLetterE, kOutlineE,
     kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme, kUpdateIme,
-    kZoom, kLicense, kFolder,
+    kZoom, kLicense, kFolder, kCheckUpdate,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
@@ -366,8 +368,10 @@ private:
     void buildAbout() {
         begin(kAbout);
         group(3);
-        name(L"LTAKey " LTAKEY_WIDE(LTAKEY_VERSION) L"  \u00B7  LTA", kInner);
+        name(L"LTAKey " LTAKEY_WIDE(LTAKEY_VERSION) L"  \u00B7  LTA", kInner - 148);
         SendMessageW(pages_[kAbout].back(), WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
+        on(kAbout, button(L"", kCheckUpdate, kEnd - 140, y_ + 3, 140, false, 26));
+        showChecking(false);
         y_ += kRow;
         act(T(L"Phần mềm tự do GPL-2.0-or-later, không bảo hành", L"Free software, GPL-2.0-or-later, no warranty"), T(L"Giấy phép", L"License"), kLicense);
         act(T(L"Cài đặt, bảng gõ tắt và danh sách ứng dụng", L"Settings, macros and app list"), T(L"Mở thư mục", L"Open folder"), kFolder, 104);
@@ -382,6 +386,29 @@ private:
             y_ += kRow;
         }
     }
+    void showChecking(bool busy) {
+        SetWindowTextW(item(kCheckUpdate), busy ? T(L"Đang kiểm tra...", L"Checking...") : T(L"Kiểm tra cập nhật", L"Check for updates"));
+        EnableWindow(item(kCheckUpdate), !busy);
+    }
+    void checkUpdate() {
+        showChecking(true);
+        if (!startUpdateCheck(hwnd_, kPosted)) posted(static_cast<WPARAM>(UpdateStatus::Failed), 0);
+    }
+    void posted(WPARAM status, LPARAM found) override {
+        showChecking(false);
+        const auto latest = static_cast<std::uint32_t>(found);
+        if (static_cast<UpdateStatus>(status) == UpdateStatus::Failed)
+            return warn(T(L"Không hỏi được GitHub. Hãy kiểm tra kết nối mạng rồi thử lại.",
+                          L"Could not reach GitHub. Check your connection and try again."));
+        if (static_cast<UpdateStatus>(status) == UpdateStatus::NoRelease)
+            return tell(T(L"Chưa có bản nào được phát hành công khai trên GitHub.", L"No public release on GitHub yet."));
+        if (latest <= parseVersion(LTAKEY_VERSION)) return tell(T(L"Bạn đang dùng bản mới nhất.", L"You have the latest version."));
+        const std::wstring question = T(L"Có LTAKey ", L"LTAKey ") + versionText(latest) +
+            T(L". Bạn đang dùng bản " LTAKEY_WIDE(LTAKEY_VERSION) L".\nMở trang tải về?",
+              L" is available. You have " LTAKEY_WIDE(LTAKEY_VERSION) L".\nOpen the download page?");
+        if (MessageBoxW(hwnd_, question.c_str(), L"LTAKey", MB_ICONINFORMATION | MB_YESNO) == IDYES) openReleasesPage();
+    }
+    void tell(const wchar_t* message) { MessageBoxW(hwnd_, message, L"LTAKey", MB_ICONINFORMATION); }
     void openData(const wchar_t* file) {
         std::wstring path = dataPath(file);
         // Bản tự build không có LICENSE.txt: mở thư mục
@@ -550,6 +577,7 @@ private:
             case kEditMacros: return actions_.editMacros();
             case kEditApps: return actions_.editApps();
             case kEditKeyMap: return actions_.editKeyMap();
+            case kCheckUpdate: return checkUpdate();
             case kLicense: return openData(L"LICENSE.txt");
             case kFolder: return openData(L"");
             case kSpelling: return actions_.checkSpelling();
