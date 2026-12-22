@@ -6,15 +6,11 @@
 
 #include "settings.h"
 
-struct SettingsForm {
-    Settings settings;
-    bool autostart = false;
-    std::wstring macros;
-    AppRules apps;
+struct SettingsActions {
+    // Lưu và áp dụng. Trả về chuỗi rỗng nếu thành công, ngược lại là câu báo lỗi.
+    std::function<std::wstring(const Settings&, bool autostart)> save;
+    std::function<void()> editMacros, editApps, editKeyMap, openConverter, quit;
 };
 
-// Lưu và áp dụng. Trả về chuỗi rỗng nếu thành công, ngược lại là câu báo lỗi.
-using SaveSettings = std::function<std::wstring(const SettingsForm&)>;
-
-void showSettingsWindow(HINSTANCE instance, const SettingsForm& form, SaveSettings save);
-HWND settingsWindow();   // nullptr nếu đang đóng
+void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions);
+bool settingsWindowOpen();

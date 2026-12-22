@@ -1,7 +1,47 @@
 #include "app_rules.h"
 
 #include <cwctype>
+#include <iterator>
 #include <sstream>
+
+const wchar_t* const kCharsetKeys[] = {
+    L"unicode", L"tcvn3", L"vni", L"viqr", L"utf8", L"tohop", L"cp1258", L"ncr", L"ncrhex",
+    L"viscii", L"vps", L"bkhcm2", L"bkhcm1", L"vietwarex", L"vietwaref", L"cstring"};
+const int kCharsetKeyCount = static_cast<int>(std::size(kCharsetKeys));
+const wchar_t* const kMethodKeys[] = {
+    L"telex", L"telex[]", L"telexdongian", L"vni", L"viqr", L"telexvni", L"tudinhnghia"};
+const int kMethodKeyCount = static_cast<int>(std::size(kMethodKeys));
+
+namespace {
+
+const wchar_t* const kSendKeys[] = {L"batch", L"single", L"clipboard"};
+const wchar_t* const kOffOn[] = {L"off", L"on"};
+
+int indexOf(const std::wstring& value, const wchar_t* const* keys, int count) {
+    for (int i = 0; i < count; ++i)
+        if (value == keys[i]) return i;
+    return -1;
+}
+
+// Một mục như "off" hoặc "charset=tcvn3"
+bool parseItem(const std::wstring& item, AppRule& r) {
+    if (item == L"off") { r.mode = AppMode::Off; return true; }
+    if (item == L"on") { r.mode = AppMode::On; return true; }
+    size_t eq = item.find(L'=');
+    if (eq == std::wstring::npos) return false;
+    const std::wstring key = item.substr(0, eq), value = item.substr(eq + 1);
+    int* field = nullptr;
+    int index = -1;
+    if (key == L"charset") { field = &r.charset; index = indexOf(value, kCharsetKeys, kCharsetKeyCount); }
+    if (key == L"method") { field = &r.method; index = indexOf(value, kMethodKeys, kMethodKeyCount); }
+    if (key == L"macro") { field = &r.macros; index = indexOf(value, kOffOn, 2); }
+    if (key == L"send") { field = &r.send; index = indexOf(value, kSendKeys, 3); }
+    if (!field || index < 0) return false;
+    *field = index;
+    return true;
+}
+
+}  // namespace
 
 std::wstring AppRules::normalize(const std::wstring& name) {
     const wchar_t* blank = L" \t\r\n\"";
@@ -14,54 +54,50 @@ std::wstring AppRules::normalize(const std::wstring& name) {
     return s;
 }
 
-AppMode AppRules::mode(const std::wstring& exe) const {
+AppRule AppRules::find(const std::wstring& exe) const {
     auto it = rules_.find(normalize(exe));
-    return it == rules_.end() ? AppMode::Default : it->second;
+    return it == rules_.end() ? AppRule{} : it->second;
 }
 
-void AppRules::set(const std::wstring& exe, AppMode m) {
+void AppRules::setMode(const std::wstring& exe, AppMode m) {
     std::wstring key = normalize(exe);
     if (key.empty()) return;
-    if (m == AppMode::Default) rules_.erase(key);
-    else rules_[key] = m;
-}
-
-std::wstring AppRules::list(AppMode m) const {
-    std::wstring out;
-    for (const auto& [name, mode] : rules_)
-        if (mode == m) out += name + L"\r\n";
-    return out;
-}
-
-std::wstring AppRules::addList(const std::wstring& text, AppMode m) {
-    std::wistringstream in(text);
-    std::wstring line;
-    while (std::getline(in, line)) {
-        AppMode old = mode(line);
-        if (old != AppMode::Default && old != m) return normalize(line);
-        set(line, m);
-    }
-    return {};
+    rules_[key].mode = m;
+    if (rules_[key].empty()) rules_.erase(key);
 }
 
 std::wstring AppRules::serialize() const {
     std::wstring out;
-    for (const auto& [name, mode] : rules_)
-        out += name + (mode == AppMode::Off ? L"=off\r\n" : L"=on\r\n");
+    for (const auto& [name, r] : rules_) {
+        out += name + L" =";
+        if (r.mode != AppMode::Default) out += r.mode == AppMode::Off ? L" off" : L" on";
+        if (r.charset >= 0) out += std::wstring(L" charset=") + kCharsetKeys[r.charset];
+        if (r.method >= 0) out += std::wstring(L" method=") + kMethodKeys[r.method];
+        if (r.macros >= 0) out += std::wstring(L" macro=") + kOffOn[r.macros];
+        if (r.send >= 0) out += std::wstring(L" send=") + kSendKeys[r.send];
+        out += L"\r\n";
+    }
     return out;
 }
 
-AppRules AppRules::parse(const std::wstring& text) {
-    AppRules r;
+AppRules AppRules::parse(const std::wstring& text, int* badLine) {
+    AppRules rules;
+    if (badLine) *badLine = 0;
     std::wistringstream in(text);
     std::wstring line;
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == L'\r') line.pop_back();
-        size_t eq = line.rfind(L'=');
-        if (eq == std::wstring::npos) continue;
-        std::wstring value = line.substr(eq + 1);
-        if (value == L"off") r.set(line.substr(0, eq), AppMode::Off);
-        else if (value == L"on") r.set(line.substr(0, eq), AppMode::On);
+    for (int number = 1; std::getline(in, line); ++number) {
+        if (line.find_first_not_of(L" \t\r") == std::wstring::npos) continue;
+        size_t eq = line.find(L'=');
+        std::wstring name = eq == std::wstring::npos ? L"" : normalize(line.substr(0, eq));
+        AppRule rule;
+        bool ok = !name.empty();
+        if (ok) {
+            std::wistringstream items(line.substr(eq + 1));
+            std::wstring item;
+            while (items >> item) ok = parseItem(item, rule) && ok;
+        }
+        if (ok && !rule.empty()) rules.rules_[name] = rule;
+        else if (badLine && !*badLine) *badLine = number;
     }
-    return r;
+    return rules;
 }

@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 
+#include "charset_out.h"
 #include "viet_engine.h"
 
 namespace vk {
@@ -11,22 +12,32 @@ namespace vk {
 class Composer {
 public:
     Edit key(char16_t ch);     // ký tự in được (kể cả dấu cách)
-    Edit delimiter();          // Enter / Tab: chỉ trả về phần cần sửa trước phím đó
+    Edit delimiter(bool enter = false);    // Enter / Tab: chỉ trả về phần cần sửa trước phím đó
+    Edit restoreWord();        // trả từ đang gõ về phím gốc; passThrough nếu không có gì để trả
     Edit backspace();
     void reset();
     void loadMacros(std::istream& utf8);   // định dạng evkmacro.txt: tắt||nội dung
 
     bool vietnamese = true;
     bool macrosEnabled = true;
+    bool macrosWhenOff = true;             // vẫn dùng gõ tắt khi tắt tiếng Việt
+    bool autoCapitalize = false;           // viết hoa sau Enter và sau . ! ?
+    Charset charset = Charset::Unicode;    // đổi xong phải gọi reset()
     VietEngine engine;
 
 private:
+    Edit type(char16_t ch, char16_t shown);
     std::u16string token() const;          // phần sau dấu cách cuối cùng
     const std::u16string* findMacro() const;
     Edit apply(const Edit& e, char16_t typed);
+    Edit change(const std::u16string& before, const std::u16string& after) const;
 
-    std::u16string screen_;    // chữ đã hiện trên màn hình kể từ lần reset gần nhất
+    // Chữ đã hiện trên màn hình kể từ lần reset gần nhất, luôn là Unicode.
+    // Chỉ đổi sang bảng mã đích khi tính phần cần sửa.
+    std::u16string screen_;
     std::u16string raw_;       // các phím đã gõ của từ hiện tại
+    bool sentenceEnd_ = false; // vừa gõ . ! ?
+    bool capNext_ = false;     // chữ cái tiếp theo cần viết hoa
     bool rawValid_ = true;     // false khi đã xoá lùi nên không còn biết chắc phím gốc
     std::map<std::u16string, std::u16string> macros_;
 };

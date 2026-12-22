@@ -18,7 +18,7 @@ if(MSVC)
   target_compile_definitions(ukengine PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
 endif()
 
-add_library(engine STATIC engine/viet_engine.cpp engine/composer.cpp)
+add_library(engine STATIC engine/viet_engine.cpp engine/composer.cpp engine/charset_out.cpp)
 target_include_directories(engine PUBLIC engine)
 target_link_libraries(engine PRIVATE ukengine)
 
@@ -30,10 +30,10 @@ add_test(NAME engine COMMAND engine_tests)
 
 if(WIN32)
   add_executable(VietKey WIN32 app/main.cpp app/settings.cpp app/settings_window.cpp
-                 app/app_rules.cpp
+                 app/app_rules.cpp app/ui.cpp app/output.cpp app/tray.cpp app/convert_window.cpp
                  app/VietKey.manifest)
   target_compile_definitions(VietKey PRIVATE UNICODE _UNICODE)
-  target_link_libraries(VietKey PRIVATE engine user32 gdi32 shell32 advapi32)
+  target_link_libraries(VietKey PRIVATE engine user32 gdi32 shell32 advapi32 comctl32 comdlg32 normaliz)
   add_custom_command(TARGET VietKey POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR}/macro.txt
             -DDEST=$<TARGET_FILE_DIR:VietKey>/macro.txt

@@ -1,31 +1,42 @@
-// VietKey: hook bàn phím + SendInput + biểu tượng khay. Không ghi lại phím đã gõ.
+// VietKey: hook bàn phím, chế độ theo ứng dụng, phím tắt và menu khay. Không ghi lại phím đã gõ.
 #include <windows.h>
 #include <shellapi.h>
 
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
-#include <vector>
 
 #include "composer.h"
+#include "convert_window.h"
+#include "output.h"
 #include "settings.h"
 #include "settings_window.h"
+#include "tray.h"
+#include "ui.h"
 
 namespace {
 
-constexpr ULONG_PTR kTag = 0x564B4559;    // đánh dấu phím do chính mình gửi
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_SHOW_SETTINGS = WM_APP + 2;
-constexpr int kHotkeyToggle = 1;
-constexpr UINT kMenuToggle = 1, kMenuExit = 2, kMenuSettings = 3, kMenuAppOff = 4, kMenuAppOn = 5;
+constexpr int kHotkeyToggle = 1, kHotkeyFn = 20;   // kHotkeyFn + i: phím F(i+1)
+constexpr UINT_PTR kGameTimer = 1;
+enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter,
+                   kMenuCharset = 100, kMenuMethod = 200 };
 
 HWND g_window;
 HINSTANCE g_instance;
+HHOOK g_keyboard, g_mouse;
+Tray g_tray;
 Settings g_settings;
 AppRules g_rules;
+SendOptions g_send;             // cách gửi phím cho ứng dụng hiện tại
 std::wstring g_app;             // ứng dụng đang gõ, vd. "code.exe"
 HWND g_foreground;              // cửa sổ đã xử lý gần nhất
 bool g_vietnamese = true;       // chế độ chung, cho ứng dụng không có quy tắc riêng
+bool g_gameRunning = false;
+bool g_chordArmed = false;      // đang giữ đủ phím bổ trợ của phím chuyển kiểu Ctrl+Shift
+UINT g_taskbarCreated;
 
 void foregroundChanged(HWND window);
 
@@ -36,38 +47,22 @@ vk::Composer& composer() {
     return c;
 }
 
-bool down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
-
-void addKey(std::vector<INPUT>& v, WORD vkCode, WORD scan, DWORD flags) {
-    INPUT in{};
-    in.type = INPUT_KEYBOARD;
-    in.ki.wVk = vkCode;
-    in.ki.wScan = scan;
-    in.ki.dwExtraInfo = kTag;
-    in.ki.dwFlags = flags;
-    v.push_back(in);
-    in.ki.dwFlags = flags | KEYEVENTF_KEYUP;
-    v.push_back(in);
-}
-
-// trailingVk: phím Enter/Tab cần gửi lại SAU phần thay thế để giữ đúng thứ tự
-void send(const vk::Edit& e, WORD trailingVk = 0) {
-    std::vector<INPUT> v;
-    for (size_t i = 0; i < e.backspaces; ++i) addKey(v, VK_BACK, 0, 0);
-    for (char16_t ch : e.insert) addKey(v, 0, ch, KEYEVENTF_UNICODE);
-    if (trailingVk) addKey(v, trailingVk, 0, 0);
-    if (!v.empty()) SendInput(static_cast<UINT>(v.size()), v.data(), sizeof(INPUT));
+HKL currentLayout() {
+    return GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
 }
 
 char16_t toChar(const KBDLLHOOKSTRUCT& k) {
     BYTE state[256]{};
     if (down(VK_SHIFT)) state[VK_SHIFT] = 0x80;
     if (GetKeyState(VK_CAPITAL) & 1) state[VK_CAPITAL] = 1;
-    HKL layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
     wchar_t buf[4]{};
     // cờ 4: không làm thay đổi trạng thái bàn phím của Windows
-    int n = ToUnicodeEx(k.vkCode, k.scanCode, state, buf, 4, 4, layout);
+    int n = ToUnicodeEx(k.vkCode, k.scanCode, state, buf, 4, 4, currentLayout());
     return n == 1 && buf[0] >= 0x20 ? static_cast<char16_t>(buf[0]) : 0;
+}
+
+bool layoutBlocked() {
+    return g_settings.usLayoutOnly && HIWORD(reinterpret_cast<ULONG_PTR>(currentLayout())) != 0x0409;
 }
 
 // Trả về true nếu chặn phím gốc
@@ -78,20 +73,28 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
     }
     // Sự kiện đổi cửa sổ có thể đến trễ, nên kiểm tra ngay trước khi xử lý phím
     foregroundChanged(GetForegroundWindow());
-    if (down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) {
+    if (g_gameRunning || layoutBlocked() ||
+        down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) {
         composer().reset();
         return false;
+    }
+    if (g_settings.restoreKey && k.vkCode == kRestoreKeys[g_settings.restoreKey].key) {
+        vk::Edit e = composer().restoreWord();
+        composer().reset();
+        if (e.passThrough) return false;
+        sendEdit(g_window, e, g_send);
+        return true;
     }
     if (k.vkCode == VK_BACK) {
         vk::Edit e = composer().backspace();
         if (e.passThrough) return false;
-        send(e);
+        sendEdit(g_window, e, g_send);
         return true;
     }
     if (k.vkCode == VK_RETURN || k.vkCode == VK_TAB) {
-        vk::Edit e = composer().delimiter();
+        vk::Edit e = composer().delimiter(k.vkCode == VK_RETURN);
         if (e.passThrough) return false;
-        send(e, static_cast<WORD>(k.vkCode));
+        sendEdit(g_window, e, g_send, static_cast<WORD>(k.vkCode));
         return true;
     }
     char16_t ch = toChar(k);
@@ -101,23 +104,53 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
     }
     vk::Edit e = composer().key(ch);
     if (e.passThrough) return false;
-    send(e);
+    sendEdit(g_window, e, g_send);
     return true;
 }
 
+// Phím chuyển chỉ gồm phím bổ trợ (Ctrl+Shift): tính khi nhả ra mà chưa bấm phím nào khác
+void trackChord(DWORD vkCode, bool press) {
+    const Hotkey& h = kHotkeys[g_settings.hotkey];
+    if (h.key || !h.modifiers) return;
+    bool ctrl = vkCode == VK_LCONTROL || vkCode == VK_RCONTROL;
+    bool shift = vkCode == VK_LSHIFT || vkCode == VK_RSHIFT;
+    if (press) {
+        // Trạng thái của chính phím này chưa được cập nhật lúc hook chạy
+        if (ctrl || shift) g_chordArmed = down(ctrl ? VK_SHIFT : VK_CONTROL) && !down(VK_MENU);
+        else g_chordArmed = false;
+    } else if ((ctrl || shift) && g_chordArmed) {
+        g_chordArmed = false;
+        PostMessageW(g_window, WM_HOTKEY, kHotkeyToggle, 0);
+    }
+}
+
 LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam) {
-    if (code == HC_ACTION && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) {
+    if (code == HC_ACTION) {
         const auto& k = *reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-        if (k.dwExtraInfo != kTag && handleKey(k)) return 1;
+        bool press = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+        if (k.dwExtraInfo != kSelfTag) {
+            trackChord(k.vkCode, press);
+            if (press && handleKey(k)) return 1;
+        }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
 LRESULT CALLBACK mouseProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION &&
-        (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN))
+        (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN)) {
         composer().reset();
+        g_chordArmed = false;
+    }
     return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+bool installHooks() {
+    if (g_keyboard) UnhookWindowsHookEx(g_keyboard);
+    if (g_mouse) UnhookWindowsHookEx(g_mouse);
+    g_keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardProc, g_instance, 0);
+    g_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, g_instance, 0);
+    return g_keyboard != nullptr;
 }
 
 void CALLBACK focusChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
@@ -170,30 +203,57 @@ bool isShellOrSelf(HWND window) {
     return false;
 }
 
-void updateTray(DWORD action) {
-    NOTIFYICONDATAW d{sizeof(d)};
-    d.hWnd = g_window;
-    d.uID = 1;
-    d.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
-    d.uCallbackMessage = WM_TRAY;
-    d.hIcon = LoadIconW(nullptr, composer().vietnamese ? IDI_INFORMATION : IDI_APPLICATION);
-    std::wstring tip = composer().vietnamese ? L"VietKey: tiếng Việt" : L"VietKey: English";
+// ---- Chế độ và cài đặt đang có hiệu lực ----
+
+void updateTray() {
+    bool vi = composer().vietnamese;
+    std::wstring tip = vi ? T(L"VietKey: tiếng Việt", L"VietKey: Vietnamese") : L"VietKey: English";
+    int charset = static_cast<int>(composer().charset);
+    if (charset) tip += std::wstring(L", ") + kCharsets[charset];
     const Hotkey& hotkey = kHotkeys[g_settings.hotkey];
-    if (hotkey.key) tip += std::wstring(L" (") + hotkey.name + L")";
-    wcscpy_s(d.szTip, tip.c_str());
-    Shell_NotifyIconW(action, &d);
+    if (hotkey.modifiers) tip += std::wstring(L" (") + hotkey.name + L")";
+    g_tray.update(vi, static_cast<COLORREF>(vi ? g_settings.colorV : g_settings.colorE), tip);
 }
 
-void setMode(bool vietnamese) {
-    composer().reset();
-    if (composer().vietnamese == vietnamese) return;
-    composer().vietnamese = vietnamese;
-    updateTray(NIM_MODIFY);
+void notify(const std::wstring& text) {
+    if (g_settings.notify) g_tray.notify(text);
 }
 
-void applyAppMode() {
-    AppMode m = g_rules.mode(g_app);
-    setMode(m == AppMode::Default ? g_vietnamese : m == AppMode::On);
+AppRule currentRule() { return g_settings.specialCases || g_settings.rememberPerApp ? g_rules.find(g_app) : AppRule{}; }
+
+bool needsSuggestFix() {
+    for (const wchar_t* app : {L"chrome.exe", L"msedge.exe", L"firefox.exe", L"brave.exe", L"opera.exe",
+                               L"vivaldi.exe", L"browser.exe", L"excel.exe"})   // browser.exe: Cốc Cốc
+        if (g_app == app) return true;
+    return false;
+}
+
+// Tính lại mọi thứ từ cài đặt chung và quy tắc của ứng dụng hiện tại
+void applySettings() {
+    AppRule rule = currentRule();
+    if (!g_settings.specialCases) rule = AppRule{rule.mode};   // chỉ còn phần nhớ chế độ V/E
+    vk::Composer& c = composer();
+    vk::EngineOptions o;
+    o.freeMarking = g_settings.freeMarking;
+    o.modernTone = g_settings.modernTone;
+    o.spellCheck = g_settings.spellCheck;
+    o.autoRestore = g_settings.autoRestore;
+    o.foreignConsonants = g_settings.foreignConsonants;
+    c.engine.setOptions(o);
+    c.engine.setMethod(static_cast<vk::InputMethod>(rule.method >= 0 ? rule.method : g_settings.method));
+    c.charset = static_cast<vk::Charset>(rule.charset >= 0 ? rule.charset : g_settings.charset);
+    c.macrosEnabled = rule.macros >= 0 ? rule.macros != 0 : g_settings.macrosEnabled != 0;
+    c.macrosWhenOff = g_settings.macrosWhenOff;
+    c.autoCapitalize = g_settings.autoCapitalize;
+    c.vietnamese = rule.mode == AppMode::Default ? g_vietnamese : rule.mode == AppMode::On;
+    c.reset();
+
+    g_send.mode = g_settings.clipboardSend ? SendMode::Clipboard
+                  : g_settings.standardSend ? SendMode::Batch : SendMode::Single;
+    if (rule.send >= 0) g_send.mode = static_cast<SendMode>(rule.send);
+    g_send.macroClipboard = g_settings.macroClipboard;
+    g_send.suggestFix = !needsSuggestFix() ? 0 : g_settings.suggestFix2 ? 2 : g_settings.suggestFix1 ? 1 : 0;
+    updateTray();
 }
 
 void foregroundChanged(HWND window) {
@@ -204,125 +264,380 @@ void foregroundChanged(HWND window) {
     std::wstring app = appOf(window);
     if (app == g_app) return;   // cửa sổ khác của cùng ứng dụng: giữ chế độ đang dùng
     g_app = app;
-    applyAppMode();
+    applySettings();
 }
 
-// Trong ứng dụng có quy tắc riêng, bật/tắt chỉ có tác dụng tới khi rời ứng dụng đó
-void toggle() {
-    bool on = !composer().vietnamese;
-    if (g_rules.mode(g_app) == AppMode::Default) g_vietnamese = on;
-    setMode(on);
+void saveRules() {
+    if (!writeText(dataPath(L"apps.txt"), g_rules.serialize()))
+        notify(T(L"Không ghi được apps.txt.", L"Could not write apps.txt."));
+}
+
+// Trong ứng dụng có quy tắc riêng, bật/tắt chỉ có tác dụng tới khi rời ứng dụng đó,
+// trừ khi đang bật "Nhớ chế độ V/E theo ứng dụng"
+void setVietnamese(bool on) {
+    if (g_settings.rememberPerApp && !g_app.empty() && !textEditorOpen()) {
+        g_rules.setMode(g_app, on ? AppMode::On : AppMode::Off);
+        saveRules();
+    } else if (currentRule().mode == AppMode::Default) {
+        g_vietnamese = on;
+    }
+    composer().vietnamese = on;
+    composer().reset();
+    updateTray();
+    if (g_settings.popup)
+        showModePopup(g_instance, on, static_cast<COLORREF>(on ? g_settings.colorV : g_settings.colorE),
+                      g_settings.popupPosition);
+    if (g_settings.sound) MessageBeep(on ? MB_ICONASTERISK : MB_OK);
 }
 
 void toggleRule(AppMode m) {
-    g_rules.set(g_app, g_rules.mode(g_app) == m ? AppMode::Default : m);
-    applyAppMode();
-    if (!saveAppRules(g_rules))
-        MessageBoxW(g_window, L"Không ghi được apps.txt cạnh VietKey.exe.", L"VietKey", MB_ICONWARNING);
+    g_rules.setMode(g_app, g_rules.find(g_app).mode == m ? AppMode::Default : m);
+    applySettings();
+    saveRules();
 }
 
-bool registerHotkey(int index) {
+// Đổi một mục từ menu hoặc phím tắt. Bỏ qua khi cửa sổ cài đặt đang mở vì nó sẽ ghi đè lúc lưu.
+void change(int Settings::*member, int value, const std::wstring& message) {
+    if (settingsWindowOpen()) {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    g_settings.*member = value;
+    applySettings();
+    notify(saveSettings(g_settings) ? message : T(L"Không ghi được settings.ini.", L"Could not write settings.ini."));
+}
+
+void toggleSetting(int Settings::*member, const wchar_t* name) {
+    bool on = !(g_settings.*member);
+    change(member, on, std::wstring(name) + (on ? T(L": bật", L": on") : T(L": tắt", L": off")));
+}
+
+// ---- File dữ liệu ----
+
+void loadMacros() {
+    std::ifstream in(dataPath(L"macro.txt"), std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    composer().loadMacros(text);
+}
+
+std::u16string to16(const std::wstring& s) { return {s.begin(), s.end()}; }
+
+void loadKeyMap() {
+    std::wstring text = readText(dataPath(L"keymap.txt"));
+    vk::KeyMap map;
+    if (text.empty() || vk::parseKeyMap(to16(text), map)) vk::parseKeyMap(vk::defaultKeyMapText(), map);
+    composer().engine.setUserKeyMap(map);
+}
+
+std::wstring writeError() {
+    return T(L"Không ghi được vào thư mục chứa VietKey.exe. Hãy chuyển VietKey sang thư mục khác.",
+             L"Could not write next to VietKey.exe. Move VietKey to another folder.");
+}
+
+std::wstring badLineError(int line) {
+    return T(L"Dòng số ", L"Line ") + std::to_wstring(line) + T(L" chưa đúng định dạng.", L" is not valid.");
+}
+
+int badMacroLine(const std::wstring& text) {
+    std::wistringstream in(text);
+    std::wstring s;
+    for (int line = 1; std::getline(in, s); ++line) {
+        if (s.find_first_not_of(L" \t\r") == std::wstring::npos || s.rfind(L"<<", 0) == 0) continue;
+        size_t sep = s.find(L"||");
+        if (sep == std::wstring::npos || sep == 0 || s.substr(0, sep).find(L' ') != std::wstring::npos) return line;
+    }
+    return 0;
+}
+
+void editMacros() {
+    showTextEditor(g_instance, T(L"Bảng gõ tắt", L"Macro table"),
+                   T(L"Mỗi dòng một mục: từ_tắt||nội_dung. Từ tắt không có dấu cách.\n"
+                     L"Gõ từ tắt rồi bấm dấu cách, Enter hoặc Tab để thay.\n"
+                     L"Nên tắt tiếng Việt khi nhập từ tắt.",
+                     L"One per line: shortcut||content. No spaces in the shortcut.\n"
+                     L"Type the shortcut, then Space, Enter or Tab."),
+                   readText(dataPath(L"macro.txt")), [](const std::wstring& text, int& bad) -> std::wstring {
+                       bad = badMacroLine(text);
+                       if (bad) return badLineError(bad);
+                       if (!writeText(dataPath(L"macro.txt"), text)) return writeError();
+                       loadMacros();
+                       return {};
+                   });
+}
+
+void editApps() {
+    showTextEditor(g_instance, T(L"Cài đặt riêng theo ứng dụng", L"Per-app settings"),
+                   T(L"Mỗi dòng: tên.exe = các mục, cách nhau bằng dấu cách. Ví dụ: winword.exe = on charset=tcvn3\n"
+                     L"on | off    macro=on|off    send=batch|single|clipboard\n"
+                     L"method=telex|telex[]|telexdongian|vni|viqr|telexvni|tudinhnghia\n"
+                     L"charset=unicode|tcvn3|vni|viqr|tohop|cp1258|ncr|ncrhex|utf8|viscii|vps|...",
+                     L"One per line: name.exe = items separated by spaces. Example: winword.exe = on charset=tcvn3\n"
+                     L"on | off    macro=on|off    send=batch|single|clipboard\n"
+                     L"method=telex|telex[]|telexdongian|vni|viqr|telexvni|tudinhnghia\n"
+                     L"charset=unicode|tcvn3|vni|viqr|tohop|cp1258|ncr|ncrhex|utf8|viscii|vps|..."),
+                   g_rules.serialize(), [](const std::wstring& text, int& bad) -> std::wstring {
+                       AppRules rules = AppRules::parse(text, &bad);
+                       if (bad) return badLineError(bad);
+                       if (!writeText(dataPath(L"apps.txt"), rules.serialize())) return writeError();
+                       g_rules = rules;
+                       applySettings();
+                       return {};
+                   });
+}
+
+void editKeyMap() {
+    std::wstring text = readText(dataPath(L"keymap.txt"));
+    if (text.empty()) {
+        std::u16string d = vk::defaultKeyMapText();
+        text.assign(d.begin(), d.end());
+    }
+    showTextEditor(g_instance, T(L"Kiểu gõ tự định nghĩa", L"Custom input method"),
+                   T(L"Mỗi dòng: phím = tác dụng. Chỉ dùng khi chọn kiểu gõ \"Tự định nghĩa\".",
+                     L"One per line: key = action. Used only with the custom input method."),
+                   text, [](const std::wstring& edited, int& bad) -> std::wstring {
+                       vk::KeyMap map;
+                       bad = vk::parseKeyMap(to16(edited), map);
+                       if (bad) return badLineError(bad);
+                       if (!writeText(dataPath(L"keymap.txt"), edited)) return writeError();
+                       composer().engine.setUserKeyMap(map);
+                       applySettings();
+                       return {};
+                   });
+}
+
+// ---- Công cụ chuyển mã ----
+
+void openConverter() {
+    showConvertWindow(g_instance, g_settings.toolFrom, g_settings.toolTo, [](int from, int to) {
+        if (g_settings.toolFrom == from && g_settings.toolTo == to) return;
+        g_settings.toolFrom = from;
+        g_settings.toolTo = to;
+        saveSettings(g_settings);
+    });
+}
+
+void convertClipboard() {
+    std::wstring text;
+    if (!getClipboardText(g_window, text)) return notify(T(L"Clipboard không có chữ.", L"No text on the clipboard."));
+    bool ok = setClipboardText(g_window, convertText(text, g_settings.toolFrom, g_settings.toolTo));
+    notify(ok ? std::wstring(T(L"Đã chuyển clipboard: ", L"Clipboard converted: ")) + kCharsets[g_settings.toolFrom] +
+                    L" \u2192 " + kCharsets[g_settings.toolTo]
+              : T(L"Không mở được clipboard.", L"Could not open the clipboard."));
+}
+
+// ---- Phím tắt ----
+
+bool registerToggle(int index) {
     const Hotkey& h = kHotkeys[index];
     return !h.key || RegisterHotKey(g_window, kHotkeyToggle, h.modifiers | MOD_NOREPEAT, h.key);
 }
 
-void loadMacroFile() {
-    std::ifstream in(macroPath(), std::ios::binary);
-    if (in) composer().loadMacros(in);
+// Trả về danh sách phím không đăng ký được vì ứng dụng khác đang dùng
+std::wstring registerFnKeys(const Settings& s) {
+    std::wstring failed;
+    UINT mods = MOD_NOREPEAT;
+    if (s.fnModifiers & 1) mods |= MOD_CONTROL;
+    if (s.fnModifiers & 2) mods |= MOD_SHIFT;
+    if (s.fnModifiers & 4) mods |= MOD_ALT;
+    if (s.fnModifiers & 8) mods |= MOD_WIN;
+    for (int i = 0; i < 12; ++i) {
+        UnregisterHotKey(g_window, kHotkeyFn + i);
+        if (!(s.fnModifiers && (s.fnKeys >> i & 1))) continue;
+        if (!RegisterHotKey(g_window, kHotkeyFn + i, mods, VK_F1 + i)) failed += L" F" + std::to_wstring(i + 1);
+    }
+    return failed;
 }
 
-void useSettings(const Settings& s) {
-    g_settings = s;
-    composer().reset();
-    composer().engine.setMethod(static_cast<vk::InputMethod>(s.method));
-    composer().engine.setModernTone(s.modernTone);
-    composer().macrosEnabled = s.macrosEnabled;
+void openSettings();
+
+void functionKey(int i) {
+    switch (i) {
+        case 0: return setVietnamese(true);
+        case 1: return setVietnamese(false);
+        case 2: return change(&Settings::charset, 0, kCharsets[0]);
+        case 3: return change(&Settings::charset, g_settings.f4Charset, kCharsets[g_settings.f4Charset]);
+        case 4: return openSettings();
+        case 5: return openConverter();
+        case 6: return convertClipboard();
+        case 7: return editMacros();
+        case 8: return toggleSetting(&Settings::macrosEnabled, T(L"Gõ tắt", L"Macros"));
+        case 9: return toggleSetting(&Settings::standardSend, T(L"Gửi phím một lượt", L"Batch sending"));
+        case 10: return toggleSetting(&Settings::specialCases, T(L"Cài đặt riêng theo ứng dụng", L"Per-app settings"));
+        case 11:
+            installHooks();
+            g_foreground = nullptr;
+            applySettings();
+            return notify(T(L"Đã khởi động lại bộ gõ.", L"VietKey was reset."));
+    }
 }
 
-std::wstring saveForm(const SettingsForm& f) {
-    if (f.settings.hotkey != g_settings.hotkey) {
+// ---- Cửa sổ và menu ----
+
+void updateGameTimer() {
+    g_gameRunning = false;
+    if (g_settings.gameMode) SetTimer(g_window, kGameTimer, 1000, nullptr);
+    else KillTimer(g_window, kGameTimer);
+}
+
+std::wstring saveSettingsForm(const Settings& s, bool autostart) {
+    if (s.hotkey != g_settings.hotkey) {
         UnregisterHotKey(g_window, kHotkeyToggle);
-        if (!registerHotkey(f.settings.hotkey)) {
-            registerHotkey(g_settings.hotkey);
-            return std::wstring(L"Phím ") + kHotkeys[f.settings.hotkey].name +
-                   L" đang được ứng dụng khác dùng. Hãy chọn phím khác.";
+        if (!registerToggle(s.hotkey)) {
+            registerToggle(g_settings.hotkey);
+            return std::wstring(T(L"Phím ", L"The shortcut ")) + kHotkeys[s.hotkey].name +
+                   T(L" đang được ứng dụng khác dùng. Hãy chọn phím khác.", L" is used by another app.");
         }
     }
-    useSettings(f.settings);
-    g_rules = f.apps;
-    applyAppMode();
-    updateTray(NIM_MODIFY);
-    if (!writeMacroText(f.macros) || !saveSettings(f.settings) || !saveAppRules(g_rules))
-        return L"Không ghi được vào thư mục chứa VietKey.exe. Hãy chuyển VietKey sang thư mục khác.";
-    loadMacroFile();
-    if (f.autostart != autostartEnabled() && !setAutostart(f.autostart))
-        return L"Không đổi được cài đặt khởi động cùng Windows.";
+    bool adminChanged = s.runAsAdmin != g_settings.runAsAdmin;
+    int from = g_settings.toolFrom, to = g_settings.toolTo;   // có thể vừa đổi ở cửa sổ chuyển mã
+    g_settings = s;
+    g_settings.toolFrom = from;
+    g_settings.toolTo = to;
+    setEnglishUi(g_settings.englishUi);
+    applySettings();
+    updateGameTimer();
+    std::wstring failed = registerFnKeys(g_settings);
+    if (!saveSettings(g_settings)) return writeError();
+    if (autostart != autostartEnabled() && !setAutostart(autostart))
+        return T(L"Không đổi được cài đặt khởi động cùng Windows.", L"Could not change the startup setting.");
+    if (!failed.empty())
+        notify(T(L"Phím chức năng đang bị ứng dụng khác dùng:", L"Function keys used by another app:") + failed);
+    else if (adminChanged)
+        notify(T(L"Quyền admin có hiệu lực từ lần mở VietKey sau.", L"Admin mode applies the next time VietKey starts."));
     return {};
 }
 
 void openSettings() {
-    showSettingsWindow(g_instance, {g_settings, autostartEnabled(), readMacroText(), g_rules}, saveForm);
+    showSettingsWindow(g_instance, g_settings, autostartEnabled(),
+                       {saveSettingsForm, editMacros, editApps, editKeyMap, openConverter,
+                        [] { PostMessageW(g_window, WM_COMMAND, kMenuExit, 0); }});
+}
+
+HMENU radioMenu(UINT base, const wchar_t* const* names, int count, int current) {
+    HMENU menu = CreatePopupMenu();
+    for (int i = 0; i < count; ++i) AppendMenuW(menu, MF_STRING, base + i, names[i]);
+    CheckMenuRadioItem(menu, base, base + count - 1, base + current, MF_BYCOMMAND);
+    return menu;
+}
+
+void showMenu() {
+    HMENU menu = CreatePopupMenu();
+    const Hotkey& hotkey = kHotkeys[g_settings.hotkey];
+    std::wstring label = T(L"Gõ tiếng Việt", L"Vietnamese typing");
+    if (hotkey.modifiers) label += std::wstring(L"\t") + hotkey.name;
+    AppendMenuW(menu, MF_STRING | (composer().vietnamese ? MF_CHECKED : 0), kMenuToggle, label.c_str());
+    if (!g_app.empty()) {
+        // Khoá khi đang sửa danh sách, vì cửa sổ đó sẽ ghi đè lúc lưu
+        AppMode m = g_rules.find(g_app).mode;
+        UINT flags = MF_STRING | (textEditorOpen() || !(g_settings.specialCases || g_settings.rememberPerApp) ? MF_GRAYED : 0);
+        std::wstring name;
+        for (wchar_t ch : g_app) name += ch == L'&' ? std::wstring(L"&&") : std::wstring(1, ch);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, flags | (m == AppMode::Off ? MF_CHECKED : 0), kMenuAppOff,
+                    (T(L"Luôn tắt tiếng Việt trong ", L"Always off in ") + name).c_str());
+        AppendMenuW(menu, flags | (m == AppMode::On ? MF_CHECKED : 0), kMenuAppOn,
+                    (T(L"Luôn bật tiếng Việt trong ", L"Always on in ") + name).c_str());
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    UINT popup = MF_POPUP | (settingsWindowOpen() ? MF_GRAYED : 0);
+    AppendMenuW(menu, popup, reinterpret_cast<UINT_PTR>(radioMenu(kMenuCharset, kCharsets, kCharsetCount, g_settings.charset)),
+                T(L"Bảng mã", L"Charset"));
+    AppendMenuW(menu, popup, reinterpret_cast<UINT_PTR>(radioMenu(kMenuMethod, kMethods, kMethodCount, g_settings.method)),
+                T(L"Kiểu gõ", L"Input method"));
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuMacros, T(L"Bảng gõ tắt...", L"Macro table..."));
+    AppendMenuW(menu, MF_STRING, kMenuConverter, T(L"Chuyển mã...", L"Converter..."));
+    AppendMenuW(menu, MF_STRING, kMenuSettings, T(L"Cài đặt...", L"Settings..."));
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuExit, T(L"Thoát", L"Quit"));
+    POINT p;
+    GetCursorPos(&p);
+    SetForegroundWindow(g_window);
+    TrackPopupMenu(menu, TPM_RIGHTBUTTON, p.x, p.y, 0, g_window, nullptr);
+    DestroyMenu(menu);
+}
+
+void menuCommand(UINT id) {
+    if (id >= kMenuMethod && id < kMenuMethod + kMethodCount)
+        return change(&Settings::method, id - kMenuMethod, kMethods[id - kMenuMethod]);
+    if (id >= kMenuCharset && id < kMenuCharset + kCharsetCount)
+        return change(&Settings::charset, id - kMenuCharset, kCharsets[id - kMenuCharset]);
+    switch (id) {
+        case kMenuToggle: return setVietnamese(!composer().vietnamese);
+        case kMenuSettings: return openSettings();
+        case kMenuAppOff: return toggleRule(AppMode::Off);
+        case kMenuAppOn: return toggleRule(AppMode::On);
+        case kMenuMacros: return editMacros();
+        case kMenuConverter: return openConverter();
+        case kMenuExit: DestroyWindow(g_window); return;
+    }
 }
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (g_taskbarCreated && msg == g_taskbarCreated) {   // Explorer khởi động lại: đặt lại biểu tượng
+        updateTray();
+        return 0;
+    }
     switch (msg) {
         case WM_HOTKEY:
-            toggle();
+            if (wParam == kHotkeyToggle) setVietnamese(!composer().vietnamese);
+            else functionKey(static_cast<int>(wParam) - kHotkeyFn);
             return 0;
         case WM_TRAY:
-            if (lParam == WM_LBUTTONUP) toggle();
-            if (lParam == WM_RBUTTONUP) {
-                HMENU menu = CreatePopupMenu();
-                const Hotkey& hotkey = kHotkeys[g_settings.hotkey];
-                std::wstring label = L"Bật/tắt tiếng Việt";
-                if (hotkey.key) label += std::wstring(L"\t") + hotkey.name;
-                AppendMenuW(menu, MF_STRING, kMenuToggle, label.c_str());
-                if (!g_app.empty()) {
-                    // Khoá khi cửa sổ cài đặt đang mở, vì nó sẽ ghi đè lúc lưu
-                    AppMode m = g_rules.mode(g_app);
-                    UINT flags = MF_STRING | (settingsWindow() ? MF_GRAYED : 0);
-                    std::wstring name;
-                    for (wchar_t ch : g_app) name += ch == L'&' ? std::wstring(L"&&") : std::wstring(1, ch);
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                    AppendMenuW(menu, flags | (m == AppMode::Off ? MF_CHECKED : 0), kMenuAppOff,
-                                (L"Luôn tắt tiếng Việt trong " + name).c_str());
-                    AppendMenuW(menu, flags | (m == AppMode::On ? MF_CHECKED : 0), kMenuAppOn,
-                                (L"Luôn bật tiếng Việt trong " + name).c_str());
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                }
-                AppendMenuW(menu, MF_STRING, kMenuSettings, L"Cài đặt...");
-                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(menu, MF_STRING, kMenuExit, L"Thoát");
-                POINT p;
-                GetCursorPos(&p);
-                SetForegroundWindow(hwnd);
-                TrackPopupMenu(menu, TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd, nullptr);
-                DestroyMenu(menu);
+            if (lParam == WM_LBUTTONUP) setVietnamese(!composer().vietnamese);
+            if (lParam == WM_RBUTTONUP) showMenu();
+            return 0;
+        case WM_TIMER:
+            if (wParam == kClipboardTimer) restoreClipboard(hwnd);
+            if (wParam == kGameTimer) {
+                QUERY_USER_NOTIFICATION_STATE state;
+                g_gameRunning = SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN;
             }
             return 0;
         case WM_SHOW_SETTINGS:
             openSettings();
             return 0;
         case WM_COMMAND:
-            if (LOWORD(wParam) == kMenuToggle) toggle();
-            if (LOWORD(wParam) == kMenuSettings) openSettings();
-            if (LOWORD(wParam) == kMenuAppOff) toggleRule(AppMode::Off);
-            if (LOWORD(wParam) == kMenuAppOn) toggleRule(AppMode::On);
-            if (LOWORD(wParam) == kMenuExit) DestroyWindow(hwnd);
+            menuCommand(LOWORD(wParam));
             return 0;
         case WM_DESTROY:
-            updateTray(NIM_DELETE);
+            restoreClipboard(hwnd);
+            g_tray.remove();
             PostQuitMessage(0);
             return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+bool isElevated() {
+    HANDLE token;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    TOKEN_ELEVATION e{};
+    DWORD size = sizeof(e);
+    bool ok = GetTokenInformation(token, TokenElevation, &e, size, &size) && e.TokenIsElevated;
+    CloseHandle(token);
+    return ok;
+}
+
+// Mở lại chính mình bằng quyền admin (Windows sẽ hỏi). false nếu người dùng từ chối.
+bool relaunchElevated() {
+    wchar_t path[32768];
+    GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    SHELLEXECUTEINFOW info{sizeof(info)};
+    info.lpVerb = L"runas";
+    info.lpFile = path;
+    info.nShow = SW_SHOWNORMAL;
+    return ShellExecuteExW(&info) != FALSE;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
-    CreateMutexW(nullptr, TRUE, L"VietKey.SingleInstance");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    const wchar_t* mutexName = L"VietKey.SingleInstance";
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, mutexName);
+    // ACCESS_DENIED: bản đang chạy có quyền admin còn bản này thì không
+    if (GetLastError() == ERROR_ALREADY_EXISTS || (!mutex && GetLastError() == ERROR_ACCESS_DENIED)) {
         // Mở lần nữa: hiện cửa sổ cài đặt của bản đang chạy
         HWND running = FindWindowW(L"VietKeyWindow", nullptr);
         DWORD pid = 0;
@@ -333,10 +648,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     g_instance = instance;
-    useSettings(loadSettings());
-    composer().vietnamese = g_vietnamese = g_settings.startVietnamese;
-    g_rules = loadAppRules();
-    loadMacroFile();
+    g_settings = loadSettings();
+    if (g_settings.runAsAdmin && !isElevated()) {
+        if (mutex) CloseHandle(mutex);   // nhường chỗ cho bản quyền admin
+        if (relaunchElevated()) return 0;
+        mutex = CreateMutexW(nullptr, TRUE, mutexName);
+    }
+    setEnglishUi(g_settings.englishUi);
+    g_vietnamese = g_settings.startVietnamese;
+    g_rules = AppRules::parse(readText(dataPath(L"apps.txt")));
+    loadMacros();
+    loadKeyMap();
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = windowProc;
@@ -345,28 +667,35 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     RegisterClassW(&wc);
     g_window = CreateWindowExW(0, wc.lpszClassName, L"VietKey", 0, 0, 0, 0, 0,
                                nullptr, nullptr, instance, nullptr);
+    // Cho bản mở sau (không có quyền admin) yêu cầu hiện cửa sổ cài đặt
+    ChangeWindowMessageFilterEx(g_window, WM_SHOW_SETTINGS, MSGFLT_ALLOW, nullptr);
+    g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    ChangeWindowMessageFilterEx(g_window, g_taskbarCreated, MSGFLT_ALLOW, nullptr);
 
-    HHOOK keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardProc, instance, 0);
-    HHOOK mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, instance, 0);
-    HWINEVENTHOOK focus = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
-                                          nullptr, focusChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
-    if (!keyboard) {
-        MessageBoxW(nullptr, L"Không cài được hook bàn phím.", L"VietKey", MB_ICONERROR);
+    if (!installHooks()) {
+        MessageBoxW(nullptr, T(L"Không cài được hook bàn phím.", L"Could not install the keyboard hook."), L"VietKey",
+                    MB_ICONERROR);
         return 1;
     }
-    registerHotkey(g_settings.hotkey);
-    updateTray(NIM_ADD);
+    HWINEVENTHOOK focus = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+                                          nullptr, focusChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+    g_tray.add(g_window, WM_TRAY);
+    applySettings();
     foregroundChanged(GetForegroundWindow());
+    registerToggle(g_settings.hotkey);
+    registerFnKeys(g_settings);
+    updateGameTimer();
+    if (g_settings.showSettingsOnStart) openSettings();
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (settingsWindow() && IsDialogMessageW(settingsWindow(), &msg)) continue;
+        if (Dialog::handleMessage(&msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
 
-    UnhookWindowsHookEx(keyboard);
-    if (mouse) UnhookWindowsHookEx(mouse);
+    UnhookWindowsHookEx(g_keyboard);
+    if (g_mouse) UnhookWindowsHookEx(g_mouse);
     if (focus) UnhookWinEvent(focus);
     return 0;
 }

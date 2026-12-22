@@ -1,33 +1,55 @@
-// Đọc/ghi cài đặt. settings.ini, macro.txt và apps.txt nằm cạnh VietKey.exe.
+// Đọc/ghi cài đặt. settings.ini, macro.txt, apps.txt và keymap.txt nằm cạnh VietKey.exe.
 #pragma once
 #include <string>
 
 #include "app_rules.h"
 
+// Mọi mục đều là int để đọc/ghi và nối với giao diện bằng một bảng chung
 struct Settings {
-    bool startVietnamese = true;   // bật tiếng Việt khi mở VietKey
-    bool modernTone = false;       // hoà, thuỷ thay cho hòa, thủy
-    bool macrosEnabled = true;
+    // Điều khiển
+    int charset = 0;               // vk::Charset
+    int method = 0;                // vk::InputMethod
+    // Cơ bản
+    int modernTone = 0, freeMarking = 1, foreignConsonants = 0, autoCapitalize = 0;
+    int clipboardSend = 0;         // gửi chữ qua clipboard
+    int standardSend = 1;          // gửi cả cụm phím một lượt
+    int spellCheck = 1, autoRestore = 1;
+    int usLayoutOnly = 0;          // tắt khi bàn phím Windows không phải US
+    int suggestFix1 = 1, suggestFix2 = 0;
+    int macrosEnabled = 1, macrosWhenOff = 1, macroClipboard = 0;
+    // Phím tắt
     int hotkey = 0;                // chỉ số trong kHotkeys
-    int method = 0;                // chỉ số trong kMethods, trùng vk::InputMethod
+    int restoreKey = 0;            // chỉ số trong kRestoreKeys
+    int fnModifiers = 7;           // bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win
+    int fnKeys = 0xFFF;            // bit i: phím F(i+1)
+    int f4Charset = 3;
+    // Hệ thống
+    int startVietnamese = 1, runAsAdmin = 0, showSettingsOnStart = 0;
+    int sound = 0, notify = 1, popup = 1, popupPosition = 0;
+    int englishUi = 0;
+    int rememberPerApp = 0, specialCases = 1, gameMode = 0;
+    int colorV = 0x3C28C8, colorE = 0xB46420;   // COLORREF: 0xBBGGRR
+    // Công cụ chuyển mã
+    int toolFrom = 1, toolTo = 0;
 };
 
 struct Hotkey { const wchar_t* name; unsigned modifiers; unsigned key; };
-extern const Hotkey kHotkeys[];
-extern const int kHotkeyCount;     // mục cuối là "Không dùng" (key == 0)
-
+extern const Hotkey kHotkeys[];          // key == 0 và modifiers != 0: chỉ bấm phím bổ trợ
+extern const int kHotkeyCount;
+extern const Hotkey kRestoreKeys[];
+extern const int kRestoreKeyCount;
 extern const wchar_t* const kMethods[];
 extern const int kMethodCount;
+extern const wchar_t* const kCharsets[];
+extern const int kCharsetCount;
+constexpr int kPopupPositionCount = 5;
 
 Settings loadSettings();
 bool saveSettings(const Settings& s);
 
-std::wstring macroPath();
-std::wstring readMacroText();                    // xuống dòng kiểu \r\n
-bool writeMacroText(const std::wstring& text);   // lưu UTF-8
-
-AppRules loadAppRules();
-bool saveAppRules(const AppRules& rules);
+std::wstring dataPath(const wchar_t* name);      // file cạnh VietKey.exe
+std::wstring readText(const std::wstring& path); // UTF-8, trả về xuống dòng kiểu \r\n
+bool writeText(const std::wstring& path, const std::wstring& text);
 
 bool autostartEnabled();
 bool setAutostart(bool on);

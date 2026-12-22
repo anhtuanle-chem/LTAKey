@@ -5,22 +5,75 @@
 #include <fstream>
 #include <iterator>
 
+// Thứ tự các bảng dưới đây được lưu trong settings.ini, chỉ thêm vào cuối
 const Hotkey kHotkeys[] = {
     {L"Alt+Z", MOD_ALT, 'Z'},
     {L"Ctrl+Shift+Space", MOD_CONTROL | MOD_SHIFT, VK_SPACE},
     {L"Ctrl+Alt+V", MOD_CONTROL | MOD_ALT, 'V'},
-    {L"Không dùng", 0, 0},
+    {L"-", 0, 0},
+    {L"Ctrl+Shift", MOD_CONTROL | MOD_SHIFT, 0},
+    {L"Ctrl+`", MOD_CONTROL, VK_OEM_3},
 };
 const int kHotkeyCount = static_cast<int>(std::size(kHotkeys));
 
+const Hotkey kRestoreKeys[] = {{L"-", 0, 0}, {L"Esc", 0, VK_ESCAPE}, {L"Pause", 0, VK_PAUSE}};
+const int kRestoreKeyCount = static_cast<int>(std::size(kRestoreKeys));
+
 const wchar_t* const kMethods[] = {
-    L"Telex", L"Telex, thêm [ thành ơ, ] thành ư", L"Telex đơn giản (w không thành ư)", L"VNI", L"VIQR"};
+    L"Telex", L"Telex + [ ] = ơ ư", L"Telex đơn giản", L"VNI", L"VIQR", L"Telex + VNI", L"Tự định nghĩa"};
 const int kMethodCount = static_cast<int>(std::size(kMethods));
+
+const wchar_t* const kCharsets[] = {
+    L"Unicode", L"TCVN3 (ABC, font .VnTime)", L"VNI Windows (font VNI-Times)", L"VIQR", L"UTF-8 Literal",
+    L"Unicode tổ hợp", L"Vietnamese locale CP 1258", L"NCR Decimal", L"NCR Hex", L"VISCII", L"VPS",
+    L"BK HCM 2", L"BK HCM 1", L"Vietware X", L"Vietware F", L"Unicode C String"};
+const int kCharsetCount = static_cast<int>(std::size(kCharsets));
 
 namespace {
 
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kSection[] = L"VietKey";
+
+struct Field { const wchar_t* key; int Settings::*member; int max; };
+
+const Field kFields[] = {
+    {L"Charset", &Settings::charset, kCharsetCount - 1},
+    {L"InputMethod", &Settings::method, kMethodCount - 1},
+    {L"ModernTone", &Settings::modernTone, 1},
+    {L"FreeMarking", &Settings::freeMarking, 1},
+    {L"ForeignConsonants", &Settings::foreignConsonants, 1},
+    {L"AutoCapitalize", &Settings::autoCapitalize, 1},
+    {L"ClipboardSend", &Settings::clipboardSend, 1},
+    {L"StandardSend", &Settings::standardSend, 1},
+    {L"SpellCheck", &Settings::spellCheck, 1},
+    {L"AutoRestore", &Settings::autoRestore, 1},
+    {L"UsLayoutOnly", &Settings::usLayoutOnly, 1},
+    {L"SuggestFix1", &Settings::suggestFix1, 1},
+    {L"SuggestFix2", &Settings::suggestFix2, 1},
+    {L"MacrosEnabled", &Settings::macrosEnabled, 1},
+    {L"MacrosWhenOff", &Settings::macrosWhenOff, 1},
+    {L"MacroClipboard", &Settings::macroClipboard, 1},
+    {L"Hotkey", &Settings::hotkey, kHotkeyCount - 1},
+    {L"RestoreKey", &Settings::restoreKey, kRestoreKeyCount - 1},
+    {L"FnModifiers", &Settings::fnModifiers, 15},
+    {L"FnKeys", &Settings::fnKeys, 0xFFF},
+    {L"F4Charset", &Settings::f4Charset, kCharsetCount - 1},
+    {L"StartVietnamese", &Settings::startVietnamese, 1},
+    {L"RunAsAdmin", &Settings::runAsAdmin, 1},
+    {L"ShowSettingsOnStart", &Settings::showSettingsOnStart, 1},
+    {L"Sound", &Settings::sound, 1},
+    {L"Notify", &Settings::notify, 1},
+    {L"Popup", &Settings::popup, 1},
+    {L"PopupPosition", &Settings::popupPosition, kPopupPositionCount - 1},
+    {L"EnglishUi", &Settings::englishUi, 1},
+    {L"RememberPerApp", &Settings::rememberPerApp, 1},
+    {L"SpecialCases", &Settings::specialCases, 1},
+    {L"GameMode", &Settings::gameMode, 1},
+    {L"ColorV", &Settings::colorV, 0xFFFFFF},
+    {L"ColorE", &Settings::colorE, 0xFFFFFF},
+    {L"ToolFrom", &Settings::toolFrom, kCharsetCount - 1},
+    {L"ToolTo", &Settings::toolTo, kCharsetCount - 1},
+};
 
 std::wstring exePath() {
     wchar_t path[32768];
@@ -28,55 +81,33 @@ std::wstring exePath() {
     return std::wstring(path, n);
 }
 
-std::wstring besideExe(const wchar_t* name) {
+std::wstring autostartCommand() { return L"\"" + exePath() + L"\""; }
+
+}  // namespace
+
+std::wstring dataPath(const wchar_t* name) {
     std::wstring p = exePath();
     p.erase(p.find_last_of(L'\\') + 1);
     return p + name;
 }
 
-std::wstring readText(const std::wstring& path);
-bool writeText(const std::wstring& target, const std::wstring& text);
-
-std::wstring autostartCommand() { return L"\"" + exePath() + L"\""; }
-
-}  // namespace
-
 Settings loadSettings() {
-    const std::wstring file = besideExe(L"settings.ini");
+    const std::wstring file = dataPath(L"settings.ini");
     Settings s;
-    auto get = [&](const wchar_t* key, int fallback) {
-        return static_cast<int>(GetPrivateProfileIntW(kSection, key, fallback, file.c_str()));
-    };
-    s.startVietnamese = get(L"StartVietnamese", s.startVietnamese) != 0;
-    s.modernTone = get(L"ModernTone", s.modernTone) != 0;
-    s.macrosEnabled = get(L"MacrosEnabled", s.macrosEnabled) != 0;
-    s.hotkey = get(L"Hotkey", s.hotkey);
-    if (s.hotkey < 0 || s.hotkey >= kHotkeyCount) s.hotkey = 0;
-    s.method = get(L"InputMethod", s.method);
-    if (s.method < 0 || s.method >= kMethodCount) s.method = 0;
+    for (const Field& f : kFields) {
+        int v = static_cast<int>(GetPrivateProfileIntW(kSection, f.key, s.*f.member, file.c_str()));
+        if (v >= 0 && v <= f.max) s.*f.member = v;
+    }
     return s;
 }
 
 bool saveSettings(const Settings& s) {
-    const std::wstring file = besideExe(L"settings.ini");
-    auto put = [&](const wchar_t* key, int value) {
-        return WritePrivateProfileStringW(kSection, key, std::to_wstring(value).c_str(),
-                                          file.c_str()) != 0;
-    };
-    return put(L"StartVietnamese", s.startVietnamese) && put(L"ModernTone", s.modernTone) &&
-           put(L"MacrosEnabled", s.macrosEnabled) && put(L"Hotkey", s.hotkey) &&
-           put(L"InputMethod", s.method);
+    const std::wstring file = dataPath(L"settings.ini");
+    bool ok = true;
+    for (const Field& f : kFields)
+        ok = WritePrivateProfileStringW(kSection, f.key, std::to_wstring(s.*f.member).c_str(), file.c_str()) && ok;
+    return ok;
 }
-
-std::wstring macroPath() { return besideExe(L"macro.txt"); }
-
-std::wstring readMacroText() { return readText(macroPath()); }
-bool writeMacroText(const std::wstring& text) { return writeText(macroPath(), text); }
-
-AppRules loadAppRules() { return AppRules::parse(readText(besideExe(L"apps.txt"))); }
-bool saveAppRules(const AppRules& rules) { return writeText(besideExe(L"apps.txt"), rules.serialize()); }
-
-namespace {
 
 std::wstring readText(const std::wstring& path) {
     std::ifstream in(path, std::ios::binary);
@@ -113,8 +144,6 @@ bool writeText(const std::wstring& target, const std::wstring& text) {
     }
     return MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
-
-}  // namespace
 
 bool autostartEnabled() {
     wchar_t value[32768];
