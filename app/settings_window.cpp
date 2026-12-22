@@ -13,7 +13,7 @@ namespace {
 enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kTabs, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kColorV, kColorE,
-    kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme,
+    kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kCheck = 300       // các ô trong kChecks
@@ -24,7 +24,6 @@ enum Page { kBasic, kKeys, kSystem, kPages };
 struct CheckItem { Page page; int column, row; const wchar_t *vi, *en; int Settings::*member; };
 
 const CheckItem kChecks[] = {
-    {kBasic, 0, 0, L"Đặt dấu kiểu mới (hoà, thuỷ)", L"Modern tone placement (hoà, thuỷ)", &Settings::modernTone},
     {kBasic, 0, 1, L"Đặt dấu tự do", L"Free tone marking", &Settings::freeMarking},
     {kBasic, 0, 2, L"Cho phép f j w z làm phụ âm", L"Allow f j w z as consonants", &Settings::foreignConsonants},
     {kBasic, 0, 3, L"Tự viết hoa sau Enter . ! ?", L"Auto-capitalize after Enter . ! ?", &Settings::autoCapitalize},
@@ -121,6 +120,10 @@ private:
             int width = c.member == &Settings::popup ? 156 : 258;
             on(c.page, check(T(c.vi, c.en), kCheck + i, columnX(c.column), rowY(c.row), width));
         }
+        on(kBasic, label(T(L"Đặt dấu", L"Tones"), kLeft, rowY(0) + 2, 60));
+        on(kBasic, combo(kToneStyle, kLeft + 66, rowY(0) - 3, 192));
+        addItem(kToneStyle, T(L"Kiểu cũ (hòa, thủy)", L"Old style (hòa, thủy)"));
+        addItem(kToneStyle, T(L"Kiểu mới (hoà, thuỷ)", L"New style (hoà, thuỷ)"));
         heading(kBasic, T(L"Gõ tắt", L"Macros"), 6);
         on(kBasic, button(T(L"Bảng gõ tắt...", L"Macro table..."), kEditMacros, kRight, rowY(7) - 3, 150));
 
@@ -204,6 +207,7 @@ private:
 
     void load() {
         select(kMechanism, settings_.mechanism);
+        select(kToneStyle, settings_.modernTone);
         select(kMechanismKey, settings_.mechanismKey);
         select(kCharset, settings_.charset);
         select(kMethod, settings_.method);
@@ -224,6 +228,7 @@ private:
         s.charset = selected(kCharset);
         s.method = selected(kMethod);
         s.mechanism = selected(kMechanism);
+        s.modernTone = selected(kToneStyle);
         s.mechanismKey = selected(kMechanismKey);
         s.hotkey = selected(kHotkey);
         s.restoreKey = selected(kRestoreKey);

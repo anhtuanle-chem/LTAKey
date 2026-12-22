@@ -13,6 +13,7 @@
 #include "composer.h"
 #include "convert_window.h"
 #include "ime_control.h"
+#include "inline_text.h"
 #include "output.h"
 #include "settings.h"
 #include "settings_window.h"
@@ -29,7 +30,7 @@ constexpr UINT WM_SPELL_HINT = WM_APP + 3;
 constexpr int kHotkeyToggle = 1, kHotkeyMechanism = 2, kHotkeyFn = 20;   // kHotkeyFn + i: phím F(i+1)
 constexpr UINT_PTR kGameTimer = 1;
 enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps,
-                   kMenuCharset = 100, kMenuMethod = 200 };
+                   kMenuCharset = 100, kMenuMethod = 200, kMenuTone = 300 };
 
 HWND g_window;
 HINSTANCE g_instance;
@@ -57,6 +58,15 @@ vk::Composer& composer() {
     return c;
 }
 
+// Ở cơ chế IME, DLL trong ứng dụng mới là bên gõ chữ. Bản sao này chạy cùng các phím đó để biết
+// vừa gõ từ gì mà nhắc chính tả, nhờ vậy DLL không phải gửi chữ của người dùng đi đâu.
+vk::InlineText& shadow() {
+    static vk::InlineText t(composer());
+    return t;
+}
+
+void resetTyping() { shadow().abandon(); }   // xoá cả composer()
+
 HKL currentLayout() {
     return GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
 }
@@ -75,6 +85,28 @@ bool layoutBlocked() {
     return g_settings.usLayoutOnly && HIWORD(reinterpret_cast<ULONG_PTR>(currentLayout())) != 0x0409;
 }
 
+void hintSpelling() {
+    std::u16string wrong, right;
+    if (!g_settings.spellHint || !composer().vietnamese || !g_speller.checkTail(composer().recent(), wrong, right)) return;
+    g_hint = std::wstring(wrong.begin(), wrong.end()) + L"  \u2192  " + std::wstring(right.begin(), right.end());
+    PostMessageW(g_window, WM_SPELL_HINT, 0, 0);
+}
+
+// Cơ chế IME: chỉ theo dõi, không chặn hay gửi phím nào. Thứ tự các bước giống process() trong DLL.
+void followKey(const KBDLLHOOKSTRUCT& k) {
+    if (!g_settings.spellHint || !composer().vietnamese || g_gameRunning ||
+        down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) return resetTyping();
+    if (g_settings.restoreKey && k.vkCode == kRestoreKeys[g_settings.restoreKey].key) shadow().restore();
+    else if (k.vkCode == VK_BACK) shadow().backspace();
+    else if (k.vkCode == VK_RETURN || k.vkCode == VK_TAB) shadow().delimiter(k.vkCode == VK_RETURN);
+    else if (char16_t ch = toChar(k)) {
+        shadow().key(ch);
+        if (ch == u' ') hintSpelling();
+    } else {
+        resetTyping();
+    }
+}
+
 // Trả về true nếu chặn phím gốc
 bool handleKey(const KBDLLHOOKSTRUCT& k) {
     switch (k.vkCode) {
@@ -83,15 +115,18 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
     }
     // Sự kiện đổi cửa sổ có thể đến trễ, nên kiểm tra ngay trước khi xử lý phím
     foregroundChanged(GetForegroundWindow());
-    if (!g_useHook) return false;
+    if (!g_useHook) {
+        followKey(k);
+        return false;
+    }
     if (g_gameRunning || layoutBlocked() ||
         down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) {
-        composer().reset();
+        resetTyping();
         return false;
     }
     if (g_settings.restoreKey && k.vkCode == kRestoreKeys[g_settings.restoreKey].key) {
         vk::Edit e = composer().restoreWord();
-        composer().reset();
+        resetTyping();
         if (e.passThrough) return false;
         sendEdit(g_window, e, g_send);
         return true;
@@ -110,17 +145,11 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
     }
     char16_t ch = toChar(k);
     if (!ch) {                 // mũi tên, Home, Delete, F1...
-        composer().reset();
+        resetTyping();
         return false;
     }
     vk::Edit e = composer().key(ch);
-    if (ch == u' ' && g_settings.spellHint && composer().vietnamese) {
-        std::u16string wrong, right;
-        if (g_speller.checkTail(composer().recent(), wrong, right)) {
-            g_hint = std::wstring(wrong.begin(), wrong.end()) + L"  \u2192  " + std::wstring(right.begin(), right.end());
-            PostMessageW(g_window, WM_SPELL_HINT, 0, 0);
-        }
-    }
+    if (ch == u' ') hintSpelling();
     if (e.passThrough) return false;
     sendEdit(g_window, e, g_send);
     return true;
@@ -157,7 +186,7 @@ LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam) {
 LRESULT CALLBACK mouseProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION &&
         (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN)) {
-        composer().reset();
+        resetTyping();
         g_chordArmed = false;
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -269,6 +298,7 @@ bool needsSuggestFix() {
 void applySettings() {
     AppRule rule = currentRule();
     if (!g_settings.specialCases) rule = AppRule{rule.mode};   // chỉ còn phần nhớ chế độ V/E
+    g_speller.modernTone = g_settings.modernTone != 0;
     vk::Composer& c = composer();
     vk::EngineOptions o;
     o.freeMarking = g_settings.freeMarking;
@@ -283,7 +313,7 @@ void applySettings() {
     c.macrosWhenOff = g_settings.macrosWhenOff;
     c.autoCapitalize = g_settings.autoCapitalize;
     c.vietnamese = rule.mode == AppMode::Default ? g_vietnamese : rule.mode == AppMode::On;
-    c.reset();
+    resetTyping();
 
     g_send.mode = g_settings.clipboardSend ? SendMode::Clipboard
                   : g_settings.standardSend ? SendMode::Batch : SendMode::Single;
@@ -298,7 +328,7 @@ void applySettings() {
 void foregroundChanged(HWND window) {
     if (!window || window == g_foreground) return;
     g_foreground = window;
-    composer().reset();
+    resetTyping();
     if (isShellOrSelf(window)) return;
     std::wstring app = appOf(window);
     if (app == g_app) return;   // cửa sổ khác của cùng ứng dụng: giữ chế độ đang dùng
@@ -321,7 +351,7 @@ void setVietnamese(bool on) {
         g_vietnamese = on;
     }
     composer().vietnamese = on;
-    composer().reset();
+    resetTyping();
     publishIme();
     updateTray();
     if (g_settings.popup)
@@ -682,6 +712,9 @@ void showMenu() {
                 T(L"Bảng mã", L"Charset"));
     AppendMenuW(menu, popup, reinterpret_cast<UINT_PTR>(radioMenu(kMenuMethod, kMethods, kMethodCount, g_settings.method)),
                 T(L"Kiểu gõ", L"Input method"));
+    const wchar_t* tones[] = {T(L"Kiểu cũ (hòa, thủy)", L"Old style (hòa, thủy)"), T(L"Kiểu mới (hoà, thuỷ)", L"New style (hoà, thuỷ)")};
+    AppendMenuW(menu, popup, reinterpret_cast<UINT_PTR>(radioMenu(kMenuTone, tones, 2, g_settings.modernTone)),
+                T(L"Kiểu đặt dấu", L"Tone placement"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (imeInstalled())
         AppendMenuW(menu, MF_STRING | (g_settings.mechanism ? MF_CHECKED : 0) | (settingsWindowOpen() ? MF_GRAYED : 0),
@@ -701,6 +734,9 @@ void showMenu() {
 }
 
 void menuCommand(UINT id) {
+    if (id == kMenuTone || id == kMenuTone + 1)
+        return change(&Settings::modernTone, id - kMenuTone, id == kMenuTone ? T(L"Đặt dấu kiểu cũ: hòa, thủy", L"Old tone placement: hòa, thủy")
+                                                                            : T(L"Đặt dấu kiểu mới: hoà, thuỷ", L"New tone placement: hoà, thuỷ"));
     if (id >= kMenuMethod && id < kMenuMethod + kMethodCount)
         return change(&Settings::method, id - kMenuMethod, kMethods[id - kMenuMethod]);
     if (id >= kMenuCharset && id < kMenuCharset + kCharsetCount)

@@ -15,7 +15,7 @@ struct Settings {
     int clipboardSend = 0;         // gửi chữ qua clipboard
     int standardSend = 1;          // gửi cả cụm phím một lượt
     int spellCheck = 1, autoRestore = 1;
-    int spellHint = 1;             // nhắc lỗi chính tả thường gặp khi gõ (cơ chế hook)
+    int spellHint = 1;             // nhắc lỗi chính tả thường gặp khi gõ
     int usLayoutOnly = 0;          // tắt khi bàn phím Windows không phải US
     int suggestFix1 = 1, suggestFix2 = 0;
     int macrosEnabled = 1, macrosWhenOff = 1, macroClipboard = 0;

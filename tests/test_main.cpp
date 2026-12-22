@@ -177,6 +177,8 @@ void testInline() {
             if (s.eat || s.end) composing = s.text;
             if (s.end) { b += composing; composing.clear(); }
             if (!s.eat) b += ch;
+            // Lời nhắc chính tả ở cơ chế IME dựa vào điều này
+            if (ch == u' ') expect(hook.recent() == inner.recent(), "chu vua go giong nhau");
         }
         ++total;
         if (a != b + composing) {
@@ -187,6 +189,17 @@ void testInline() {
 }
 
 void testSpelling() {
+    const std::u16string old = u"hòa HÒE thủy Thúy lóa quý hoàn ngoài khuỷu xòe của mùa hóa";
+    const std::u16string modern = u"hoà HOÈ thuỷ Thuý loá quý hoàn ngoài khuỷu xoè của mùa hoá";
+    expect(vk::withToneStyle(old, true) == modern, "sang dau kieu moi");
+    expect(vk::withToneStyle(modern, false) == old, "sang dau kieu cu");
+    for (bool style : {false, true}) {   // engine và phép đổi phải cùng một cách đặt dấu
+        vk::Composer c;
+        vk::EngineOptions o;
+        o.modernTone = style;
+        c.engine.setOptions(o);
+        check(c, "hoaf hoef thuyr quys loas khoer", style ? u"hoà hoè thuỷ quý loá khoẻ" : u"hòa hòe thủy quý lóa khỏe");
+    }
     vk::Speller s;
     // Mọi từ trong đoạn đúng này phải được chấp nhận
     const char16_t* good[] = {

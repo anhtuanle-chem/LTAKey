@@ -247,6 +247,34 @@ std::vector<Word> words(const std::u16string& text) {
 
 }  // namespace
 
+std::u16string withToneStyle(const std::u16string& text, bool modern) {
+    std::u16string out = text;
+    for (size_t i = 0; i < out.size();) {
+        if (!isLetter(out[i])) { ++i; continue; }
+        const size_t start = i;
+        while (i < out.size() && isLetter(out[i])) ++i;
+        if (i - start < 2) continue;
+        const size_t first = kVowels.find(lower(out[i - 2])), second = kVowels.find(lower(out[i - 1]));
+        if (first == std::u16string::npos || second == std::u16string::npos) continue;
+        const char16_t a = kVowels[first - first % 6], b = kVowels[second - second % 6];
+        if (!((a == u'o' && (b == u'a' || b == u'e')) || (a == u'u' && b == u'y'))) continue;
+        // "quý": u thuộc phụ âm đầu; "ngoáo...": vần dài hơn, trước đó còn nguyên âm
+        if (i - start > 2) {
+            const char16_t before = lower(out[i - 3]);
+            if ((a == u'u' && before == u'q') || kVowels.find(before) != std::u16string::npos) continue;
+        }
+        const size_t tone = first % 6 + second % 6;
+        if (!tone || (first % 6 && second % 6)) continue;
+        auto put = [&](size_t at, char16_t base, size_t t) {
+            const char16_t c = kVowels[kVowels.find(base) + t];
+            out[at] = lower(out[at]) != out[at] ? upper(c) : c;
+        };
+        put(i - 2, a, modern ? 0 : tone);
+        put(i - 1, b, modern ? tone : 0);
+    }
+    return out;
+}
+
 bool validSyllable(const std::u16string& word) {
     Parts p = split(lower(word));
     if (!p.ok || p.plain.empty()) return false;
@@ -337,9 +365,9 @@ std::u16string Speller::nearWord(const std::u16string& a, const std::u16string& 
     const Parts pa = split(lower(a)), pb = split(lower(b));
     const std::u16string ka = keyOf(pa), kb = keyOf(pb);
     for (const Parts& v : confusions(pa))
-        if (std::u16string w = lookUp(keyOf(v) + kb); !w.empty()) return w;
+        if (std::u16string w = lookUp(keyOf(v) + kb); !w.empty()) return withToneStyle(w, modernTone);
     for (const Parts& v : confusions(pb))
-        if (std::u16string w = lookUp(ka + keyOf(v)); !w.empty()) return w;
+        if (std::u16string w = lookUp(ka + keyOf(v)); !w.empty()) return withToneStyle(w, modernTone);
     return {};
 }
 

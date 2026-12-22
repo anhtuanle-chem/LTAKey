@@ -9,6 +9,7 @@
 
 #include "charset_out.h"
 #include "settings.h"
+#include "spelling.h"
 #include "ui.h"
 
 namespace {
@@ -108,7 +109,7 @@ public:
     static ConvertWindow* current;
 
 private:
-    enum { kFrom = 100, kTo, kSwap, kCase, kPlain, kInput, kOutput, kConvert, kCopy, kClipboard, kFile };
+    enum { kFrom = 100, kTo, kSwap, kCase, kPlain, kInput, kOutput, kConvert, kCopy, kClipboard, kFile, kTone };
 
     void build() override {
         label(T(L"Từ bảng mã", L"From"), 16, 20, 80);
@@ -133,7 +134,13 @@ private:
             addItem(kCase, c);
         select(kCase, 0);
         check(T(L"Bỏ dấu tiếng Việt", L"Remove diacritics"), kPlain, 318, 218, 170);
-        label(T(L"Kết quả", L"Result"), 16, 252, 300);
+        label(T(L"Kết quả", L"Result"), 16, 252, 200);
+        label(T(L"Đặt dấu", L"Tones"), 318, 250, 62);
+        combo(kTone, 384, 246, 200);
+        for (const wchar_t* c : {T(L"Giữ nguyên", L"Keep"), T(L"Kiểu cũ (hòa, thủy)", L"Old style (hòa, thủy)"),
+                                 T(L"Kiểu mới (hoà, thuỷ)", L"New style (hoà, thuỷ)")})
+            addItem(kTone, c);
+        select(kTone, 0);
         SendMessageW(add(L"EDIT", L"", edit | ES_READONLY, kOutput, 16, 274, 568, 130, WS_EX_CLIENTEDGE),
                      EM_SETLIMITTEXT, 0, 0);
         button(T(L"Chuyển clipboard", L"Convert clipboard"), kClipboard, 16, 418, 132);
@@ -146,6 +153,7 @@ private:
     std::wstring convert(const std::wstring& text) {
         remember_(selected(kFrom), selected(kTo));
         std::wstring s = toW(vk::decode(to16(text), static_cast<vk::Charset>(selected(kFrom))));
+        if (int tone = selected(kTone)) s = toW(vk::withToneStyle(to16(s), tone == 2));
         if (checked(kPlain)) s = removeMarks(s);
         s = changeCase(s, selected(kCase));
         return toW(vk::encode(to16(s), static_cast<vk::Charset>(selected(kTo))));

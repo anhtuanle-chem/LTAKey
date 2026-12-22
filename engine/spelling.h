@@ -24,6 +24,7 @@ public:
     size_t loadDictionary(std::string utf8);
     bool hasDictionary() const { return !words_.empty(); }
     std::vector<SpellIssue> check(const std::u16string& text) const;
+    bool modernTone = false;        // cách đặt dấu của phần gợi ý
     // Lỗi thường gặp nằm ngay cuối đoạn chữ (dùng khi đang gõ); false nếu không có
     bool checkTail(const std::u16string& text, std::u16string& wrong, std::u16string& right) const;
 
@@ -40,6 +41,8 @@ private:
     std::string source_;            // nội dung từ điển, để lấy lại cách viết của từ
 };
 
+// Đổi cách đặt dấu ở vần oa, oe, uy: hòa <-> hoà. Chữ khác giữ nguyên.
+std::u16string withToneStyle(const std::u16string& text, bool modern);
 bool validSyllable(const std::u16string& word);   // chữ hoa hay thường đều được
 
 }  // namespace vk

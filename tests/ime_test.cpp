@@ -171,6 +171,10 @@ int wmain(int argc, wchar_t** argv) {
     check("tie6ng1 ", L"tiÕng ");
     s.method = 0; s.charset = 0; s.autoCapitalize = 1; publish(s);
     check("xong. ddi\nas", L"xong. Đi\rÁ");
+    s.autoCapitalize = 0; publish(s);
+    check("hoaf thuyr", L"hòa thủy");
+    s.modernTone = 1; publish(s);
+    check("hoaf thuyr", L"hoà thuỷ");
     s.on = 0; publish(s);
     check("as vn ", L"as vn ");
 

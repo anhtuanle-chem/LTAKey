@@ -26,8 +26,8 @@ chỉ có tác dụng tới khi chuyển sang ứng dụng khác.
 
 - **Hook bàn phím** (mặc định): không cần cài gì.
 - **IME của Windows**: bấm "Cài..." trong tab "Hệ thống" (cần quyền admin một lần) rồi chọn ở ô "Cơ chế".
-  DLL được chép vào `Program Files\LTAKey`. LTAKey.exe vẫn phải chạy. Nhắc lỗi chính tả khi gõ, và gõ tắt
-  lúc đang tắt tiếng Việt, chỉ có ở cơ chế hook. Ứng dụng nào không hợp với IME thì đặt
+  DLL được chép vào `Program Files\LTAKey`. LTAKey.exe vẫn phải chạy. Gõ tắt lúc đang tắt tiếng Việt
+  chỉ có ở cơ chế hook. Ứng dụng nào không hợp với IME thì đặt
   `ten.exe = engine=hook`.
 
 ## Kiểm tra chính tả
