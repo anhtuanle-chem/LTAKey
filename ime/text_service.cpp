@@ -4,6 +4,7 @@
 #include <msctf.h>
 #include <olectl.h>
 
+#include <iterator>
 #include <mutex>
 #include <new>
 #include <sstream>
@@ -206,8 +207,9 @@ public:
             resend_ = false;
             // Ô nhập kiểu cũ nhận chữ của IME qua WM_CHAR gửi sau, nên phím kết thúc từ sẽ vượt lên trước.
             // Dấu câu thì chèn luôn cùng từ; phím khác thì chốt từ xong mới gửi lại.
-            if (!step_.eat && step_.end && key != VK_PACKET && transitory(context)) {
-                const bool command = down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN);
+            // Chrome và ứng dụng dùng nhân Chrome giữ đúng thứ tự, nên phím tắt cứ để đi thẳng.
+            const bool command = down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN);
+            if (!step_.eat && step_.end && key != VK_PACKET && transitory(context) && !(command && chromium(context))) {
                 const char16_t ch = command || key == VK_RETURN || key == VK_TAB || key == VK_BACK ? 0 : toChar(key, info);
                 step_.eat = true;
                 if (ch) {
@@ -215,6 +217,7 @@ public:
                     step_.same = false;
                 } else {
                     resend_ = true;
+                    for (size_t i = 0; i < std::size(kModifiers); ++i) held_[i] = down(kModifiers[i]);
                 }
             }
             testedKey_ = key;
@@ -320,22 +323,48 @@ public:
 
 private:
     using Step = vk::InlineText::Step;
+    static constexpr WORD kModifiers[] = {VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN};
     static bool transitory(ITfContext* context) {
         TF_STATUS status{};
         return SUCCEEDED(context->GetStatus(&status)) && (status.dwStaticFlags & TF_SS_TRANSITORY);
     }
 
-    static void sendKey(WPARAM key, LPARAM info) {
-        INPUT in[2]{};
-        for (INPUT& i : in) {
-            i.type = INPUT_KEYBOARD;
-            i.ki.wVk = static_cast<WORD>(key);
-            i.ki.wScan = static_cast<WORD>((info >> 16) & 0xFF);
-            i.ki.dwFlags = (info & 0x01000000) ? KEYEVENTF_EXTENDEDKEY : 0;
-            i.ki.dwExtraInfo = kSelfTag;
+    static bool chromium(ITfContext* context) {
+        Ptr<ITfContextView> view;
+        HWND window = nullptr;
+        wchar_t name[32] = L"";
+        return SUCCEEDED(context->GetActiveView(view.put())) && view && SUCCEEDED(view->GetWnd(&window)) &&
+               GetClassNameW(window, name, static_cast<int>(std::size(name))) && !wcsncmp(name, L"Chrome_", 7);
+    }
+
+    // Gửi lại phím đã giữ. Bấm nhanh thì Ctrl, Shift... có thể đã nhả trước lúc này: bấm kèm lại,
+    // nếu không Ctrl+A thành chữ "a" và Shift+Enter thành Enter.
+    void sendKey(WPARAM key, LPARAM info) const {
+        INPUT in[2 + 2 * std::size(kModifiers)]{};
+        UINT n = 0;
+        auto add = [&](WORD vk, WORD scan, DWORD flags) {
+            in[n].type = INPUT_KEYBOARD;
+            in[n].ki.wVk = vk;
+            in[n].ki.wScan = scan;
+            in[n].ki.dwFlags = flags;
+            in[n++].ki.dwExtraInfo = kSelfTag;
+        };
+        bool again[std::size(kModifiers)];
+        auto modifier = [&](size_t i, DWORD flags) {
+            const WORD vk = kModifiers[i];
+            if (again[i]) add(vk, static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)),
+                              flags | (vk == VK_LWIN || vk == VK_RWIN ? KEYEVENTF_EXTENDEDKEY : 0));
+        };
+        for (size_t i = 0; i < std::size(kModifiers); ++i) {
+            again[i] = held_[i] && GetAsyncKeyState(kModifiers[i]) >= 0;
+            modifier(i, 0);
         }
-        in[1].ki.dwFlags |= KEYEVENTF_KEYUP;
-        SendInput(2, in, sizeof(INPUT));
+        const WORD scan = static_cast<WORD>((info >> 16) & 0xFF);
+        const DWORD extended = (info & 0x01000000) ? KEYEVENTF_EXTENDEDKEY : 0;
+        add(static_cast<WORD>(key), scan, extended);
+        add(static_cast<WORD>(key), scan, extended | KEYEVENTF_KEYUP);
+        for (size_t i = std::size(kModifiers); i-- > 0;) modifier(i, KEYEVENTF_KEYUP);
+        SendInput(n, in, sizeof(INPUT));
     }
 
     static LPARAM pressBits(LPARAM info) { return info & 0x41FF0000; }   // mã quét, phím giữ lặp lại
@@ -583,6 +612,7 @@ private:
     WPARAM testedKey_ = 0;
     LPARAM testedBits_ = 0;
     bool tested_ = false, resend_ = false;
+    bool held_[std::size(kModifiers)] = {};   // phím kèm lúc phím chờ gửi lại được bấm
 };
 
 class Factory : public IClassFactory {   // chỉ có một, không cần đếm
