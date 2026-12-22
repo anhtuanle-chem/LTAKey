@@ -12,12 +12,13 @@ FILETYPE VFT_APP
   {
     BLOCK "042A04B0"
     {
+      VALUE "CompanyName", "LTA"
       VALUE "FileDescription", "LTAKey"
       VALUE "ProductName", "LTAKey"
       VALUE "FileVersion", LTAKEY_VERSION
       VALUE "ProductVersion", LTAKEY_VERSION
       VALUE "OriginalFilename", "LTAKey.exe"
-      VALUE "LegalCopyright", "GPL-2.0-or-later"
+      VALUE "LegalCopyright", "(C) 2026 LTA. GPL-2.0-or-later"
     }
   }
   BLOCK "VarFileInfo" { VALUE "Translation", 0x042A, 1200 }

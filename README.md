@@ -72,6 +72,6 @@ Tự kiểm tra cập nhật, bảng mã VNU, chuyển mã file RTF.
 
 ## Giấy phép
 
-GPL-2.0-or-later, xem `LICENSE`. Khi đưa LTAKey cho người khác phải kèm mã nguồn
+Tác giả: LTA. GPL-2.0-or-later, xem `LICENSE`. Khi đưa LTAKey cho người khác phải kèm mã nguồn
 và giữ ghi công. Giấy phép từng file của ukengine ghi ở đầu file, xem
 `third_party/ukengine/README.md`.

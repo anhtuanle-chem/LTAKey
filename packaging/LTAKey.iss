@@ -6,6 +6,7 @@
 [Setup]
 AppId={{B7D0B0B4-3C0F-4E53-9A53-2D1E7F64C8A5}
 AppName=LTAKey
+AppPublisher=LTA
 AppVersion={#Version}
 AppVerName=LTAKey {#Version}
 VersionInfoVersion={#Version}

@@ -16,7 +16,7 @@ BẢN PORTABLE
   và bỏ chọn "Khởi động cùng Windows" nếu đã bật.
 
 GIẤY PHÉP
-- LTAKey là phần mềm tự do theo GPL-2.0-or-later, không có bảo hành. Xem LICENSE.txt.
+- LTAKey do LTA làm, là phần mềm tự do theo GPL-2.0-or-later, không có bảo hành. Xem LICENSE.txt.
 - Dùng engine ukengine của UniKey, tác giả Phạm Kim Long, và danh sách từ của Hồ Ngọc Đức.
   Ghi công và giấy phép của từng phần nằm trong thư mục giay-phep.
 - Khi đưa LTAKey cho người khác, hãy đưa kèm mã nguồn cùng phiên bản (LTAKey-...-source.zip).

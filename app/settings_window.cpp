@@ -362,7 +362,7 @@ private:
     void buildAbout() {
         begin(kAbout);
         group(3);
-        name(L"LTAKey " LTAKEY_WIDE(LTAKEY_VERSION), kInner);
+        name(L"LTAKey " LTAKEY_WIDE(LTAKEY_VERSION) L"  \u00B7  LTA", kInner);
         SendMessageW(pages_[kAbout].back(), WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
         y_ += kRow;
         act(T(L"Phần mềm tự do GPL-2.0-or-later, không bảo hành", L"Free software, GPL-2.0-or-later, no warranty"), T(L"Giấy phép", L"License"), kLicense);
