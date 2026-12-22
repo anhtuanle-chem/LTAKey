@@ -1,0 +1,24 @@
+// Biểu tượng và thông tin phiên bản của LTAKey.exe
+#include <winver.h>
+1 ICON "LTAKey.ico"
+
+1 VERSIONINFO
+FILEVERSION LTAKEY_VERSION_COMMAS
+PRODUCTVERSION LTAKEY_VERSION_COMMAS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+{
+  BLOCK "StringFileInfo"
+  {
+    BLOCK "042A04B0"
+    {
+      VALUE "FileDescription", "LTAKey"
+      VALUE "ProductName", "LTAKey"
+      VALUE "FileVersion", LTAKEY_VERSION
+      VALUE "ProductVersion", LTAKEY_VERSION
+      VALUE "OriginalFilename", "LTAKey.exe"
+      VALUE "LegalCopyright", "GPL-2.0-or-later"
+    }
+  }
+  BLOCK "VarFileInfo" { VALUE "Translation", 0x042A, 1200 }
+}

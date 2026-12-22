@@ -15,6 +15,13 @@ Bấm chuột phải vào biểu tượng, chọn "Cài đặt..." (hoặc mở 
 Cài đặt lưu trong `settings.ini`, `macro.txt`, `apps.txt` và `keymap.txt` cạnh `LTAKey.exe`.
 Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem tab "Phím tắt".
 
+## Đóng gói
+
+    powershell -ExecutionPolicy Bypass -File .\package.ps1
+
+Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
+Số phiên bản lấy từ `CMakeLists.txt`.
+
 ## Theo từng ứng dụng
 
 Bấm chuột phải vào biểu tượng khay để chọn luôn tắt hoặc luôn bật tiếng Việt trong ứng dụng

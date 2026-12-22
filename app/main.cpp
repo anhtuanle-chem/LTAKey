@@ -844,6 +844,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (!wcsncmp(args, L"--ime-install ", 14)) return imeInstallElevated(static_cast<LANGID>(wcstoul(args + 14, nullptr, 16)));
     if (!wcscmp(args, L"--ime-uninstall")) return imeUninstallElevated();
+    // Dùng cho trình cài đặt: cài và chọn IME, hoặc gỡ IME. Windows sẽ hỏi quyền admin.
+    const bool addIme = !wcscmp(args, L"--setup-ime");
+    if (addIme || !wcscmp(args, L"--remove-ime")) {
+        g_settings = loadSettings();
+        setEnglishUi(g_settings.englishUi);
+        const std::wstring error = addIme ? installIme(nullptr) : uninstallIme(nullptr);
+        if (!error.empty()) MessageBoxW(nullptr, error.c_str(), L"LTAKey", MB_ICONWARNING);
+        g_settings.mechanism = addIme && error.empty();
+        saveSettings(g_settings);
+        return !error.empty();
+    }
 
     const wchar_t* mutexName = L"LTAKey.SingleInstance";
     HANDLE mutex = CreateMutexW(nullptr, TRUE, mutexName);
