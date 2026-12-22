@@ -27,7 +27,9 @@ WizardStyle=modern dynamic windows11 hidebevels
 WizardBackColor=#ffffff
 WizardBackColorDynamicDark=#202020
 WizardImageFile=trinh-cai.png
+WizardImageFileDynamicDark=trinh-cai.png
 WizardSmallImageFile=
+WizardSmallImageFileDynamicDark=
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=no
@@ -63,10 +65,11 @@ const
   ImeKey = 'SOFTWARE\Classes\CLSID\{6E0B2C1F-3D5A-4B7E-9C64-51A8D2F0E7B3}';
   Mutex = 'LTAKey.SingleInstance';
 
-// Đóng LTAKey đang chạy. False nếu không đóng được, vd. nó đang có quyền admin.
-function CloseLTAKey: Boolean;
+// Đóng LTAKey đang chạy. Nó chạy với quyền admin thì có thể không nhận lệnh đóng của trình cài đặt,
+// khi đó nhờ Exe, một LTAKey.exe khác, đóng với quyền admin (Windows sẽ hỏi).
+function CloseLTAKey(Exe: String): Boolean;
 var
-  I: Integer;
+  I, Code: Integer;
 begin
   if CheckForMutexes(Mutex) then
     PostMessage(FindWindowByClassName('LTAKeyWindow'), $0010, 0, 0);
@@ -74,6 +77,8 @@ begin
   while CheckForMutexes(Mutex) and (I < 50) do begin
     Sleep(100);
     I := I + 1;
+    if (I = 15) and (Exe <> '') then
+      ShellExec('runas', Exe, '--quit', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code);
   end;
   Result := not CheckForMutexes(Mutex);
 end;
@@ -158,7 +163,7 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  WizardForm.BackButton.Visible := False;
+  WizardForm.BackButton.Visible := CurPageID = wpPreparing;   // không đóng được LTAKey thì quay lại thử lần nữa
   if CurPageID = wpSelectTasks then
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall)
   else if CurPageID = wpFinished then
@@ -166,15 +171,27 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Exe: String;
 begin
-  if not CloseLTAKey then
-    Result := 'Không đóng được LTAKey đang chạy. Hãy thoát LTAKey từ biểu tượng khay rồi cài lại.';
+  Exe := '';
+  if CheckForMutexes(Mutex) and not WizardSilent then begin
+    ExtractTemporaryFile('LTAKey.exe');
+    Exe := ExpandConstant('{tmp}\LTAKey.exe');
+  end;
+  if not CloseLTAKey(Exe) then
+    Result := 'Chưa đóng được LTAKey đang chạy. Hãy bấm Quay lại để thử lần nữa, hoặc thoát LTAKey từ biểu tượng khay trước.';
 end;
 
 function InitializeUninstall: Boolean;
+var
+  Exe: String;
 begin
   Result := True;
-  while Result and not CloseLTAKey do
+  Exe := '';
+  if not UninstallSilent then
+    Exe := ExpandConstant('{app}\LTAKey.exe');
+  while Result and not CloseLTAKey(Exe) do
     Result := SuppressibleMsgBox('Hãy thoát LTAKey từ biểu tượng khay rồi bấm OK.', mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
 end;
 

@@ -129,7 +129,7 @@ void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color,
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(monitor, &mi);
     const RECT& w = mi.rcWork;
-    int size = MulDiv(56, static_cast<int>(GetDpiForSystem()), 96), gap = size / 3;
+    int size = MulDiv(text.size() > 1 ? 56 : 38, static_cast<int>(GetDpiForSystem()), 96), gap = MulDiv(18, static_cast<int>(GetDpiForSystem()), 96);
     int width = size;
     if (text.size() > 1) {
         size = size * 2 / 3;

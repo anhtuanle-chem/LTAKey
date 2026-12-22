@@ -904,6 +904,19 @@ bool relaunchElevated(const wchar_t* args) {
     return ShellExecuteExW(&info) != FALSE;
 }
 
+// Dùng cho trình cài đặt: đóng bản đang chạy và chờ nó thoát hẳn
+int quitRunning() {
+    HWND running = FindWindowW(L"LTAKeyWindow", nullptr);
+    if (!running) return 2;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(running, &pid);
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!PostMessageW(running, WM_CLOSE, 0, 0) || !process) return 1;
+    const bool gone = WaitForSingleObject(process, 5000) == WAIT_OBJECT_0;
+    CloseHandle(process);
+    return gone ? 0 : 1;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
@@ -921,6 +934,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
         saveSettings(g_settings);
         return !error.empty();
     }
+
+    if (!wcscmp(args, L"--quit")) return quitRunning();
 
     const bool byWindows = !wcscmp(args, kStartupArg);
     const wchar_t* mutexName = L"LTAKey.SingleInstance";
@@ -964,6 +979,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
                                nullptr, nullptr, instance, nullptr);
     // Cho bản mở sau (không có quyền admin) yêu cầu hiện cửa sổ cài đặt
     ChangeWindowMessageFilterEx(g_window, WM_SHOW_SETTINGS, MSGFLT_ALLOW, nullptr);
+    // và cho trình cài đặt đóng LTAKey khi cài bản mới
+    ChangeWindowMessageFilterEx(g_window, WM_CLOSE, MSGFLT_ALLOW, nullptr);
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     ChangeWindowMessageFilterEx(g_window, g_taskbarCreated, MSGFLT_ALLOW, nullptr);
 
