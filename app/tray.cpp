@@ -6,6 +6,8 @@ namespace {
 HWND g_popup;
 std::wstring g_text;
 COLORREF g_color;
+HWND g_clickOwner;
+UINT g_clickCommand;   // 0: chuột bấm xuyên qua ô
 
 void drawText(HDC dc, const RECT& r, const std::wstring& text, COLORREF color) {
     int size = r.bottom - r.top;
@@ -33,6 +35,13 @@ LRESULT CALLBACK popupProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         GetClientRect(hwnd, &r);
         drawText(dc, r, g_text, g_color);
         EndPaint(hwnd, &ps);
+        return 0;
+    }
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_LBUTTONUP && g_clickCommand) {
+        KillTimer(hwnd, 1);
+        ShowWindow(hwnd, SW_HIDE);
+        PostMessageW(g_clickOwner, WM_COMMAND, g_clickCommand, 0);
         return 0;
     }
     if (msg == WM_TIMER) {
@@ -123,11 +132,12 @@ void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF color, int posi
     showTextPopup(instance, vietnamese ? L"V" : L"E", color, position);
 }
 
-void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position) {
+void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position, HWND owner, UINT command) {
     if (!g_popup) {
         WNDCLASSW wc{};
         wc.lpfnWndProc = popupProc;
         wc.hInstance = instance;
+        wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
         wc.lpszClassName = L"LTAKeyPopup";
         RegisterClassW(&wc);
         g_popup = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED |
@@ -138,6 +148,10 @@ void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color,
     }
     g_text = text;
     g_color = color;
+    g_clickOwner = owner;
+    g_clickCommand = command;
+    const LONG_PTR style = GetWindowLongPtrW(g_popup, GWL_EXSTYLE);
+    SetWindowLongPtrW(g_popup, GWL_EXSTYLE, command ? style & ~WS_EX_TRANSPARENT : style | WS_EX_TRANSPARENT);
 
     POINT mouse;
     GetCursorPos(&mouse);
@@ -162,5 +176,5 @@ void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color,
     SetWindowRgn(g_popup, shape, FALSE);   // Windows giữ và tự huỷ shape
     SetWindowPos(g_popup, HWND_TOPMOST, x, y, width, size, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(g_popup, nullptr, TRUE);
-    SetTimer(g_popup, 1, text.size() > 1 ? 2500 : 800, nullptr);
+    SetTimer(g_popup, 1, command ? 10000 : text.size() > 1 ? 2500 : 800, nullptr);
 }

@@ -13,7 +13,7 @@ namespace {
 enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kTabs, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kColorV, kColorE,
-    kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme,
+    kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme, kUpdateIme,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kCheck = 300       // các ô trong kChecks
@@ -67,6 +67,15 @@ const wchar_t* fnName(int i) {
     }
 }
 
+}  // namespace
+
+const wchar_t* imeUpdatedText() {
+    return T(L"Đã cập nhật IME. Ứng dụng đang mở sẽ dùng bản mới sau khi bạn mở lại.",
+             L"The IME is updated. Apps that are already open use it after a restart.");
+}
+
+namespace {
+
 class SettingsWindow : public Dialog {
 public:
     SettingsWindow(const Settings& s, bool autostart, SettingsActions a)
@@ -94,6 +103,7 @@ private:
 
         label(T(L"Bảng mã", L"Charset"), 20, 20, 90);
         combo(kCharset, 116, 16, 340);
+        button(T(L"Cập nhật IME", L"Update IME"), kUpdateIme, 468, 15, 116);   // chỉ hiện khi IME đang cài là bản cũ
         label(T(L"Kiểu gõ", L"Input method"), 20, 54, 90);
         combo(kMethod, 116, 50, 340);
         button(T(L"Chính tả...", L"Spelling..."), kSpelling, 468, 83, 116);
@@ -144,7 +154,7 @@ private:
         button(T(L"Lưu", L"Save"), IDOK, 392, 476, 92, true);
         button(T(L"Huỷ", L"Cancel"), IDCANCEL, 492, 476, 92);
 
-        on(kSystem, label(T(L"IME của Windows:", L"Windows IME:"), kLeft, rowY(8) + 2, 140));
+        imeLabel_ = on(kSystem, label(L"", kLeft, rowY(8) + 2, 156));
         on(kSystem, button(L"", kInstallIme, kLeft + 158, rowY(8) - 3, 110));
         on(kSystem, button(T(L"Gỡ", L"Remove"), kUninstallIme, kLeft + 276, rowY(8) - 3, 90));
         showIme();
@@ -184,11 +194,17 @@ private:
 
     void showIme() {
         bool installed = actions_.imeInstalled();
-        SetWindowTextW(item(kInstallIme), installed ? T(L"Cài lại", L"Reinstall") : T(L"Cài...", L"Install..."));
+        bool outdated = actions_.imeOutdated();
+        SetWindowTextW(item(kInstallIme), outdated ? T(L"Cập nhật", L"Update") : installed ? T(L"Cài lại", L"Reinstall")
+                                                                                           : T(L"Cài...", L"Install..."));
+        SetWindowTextW(imeLabel_, outdated ? T(L"IME đang cài là bản cũ:", L"Installed IME is outdated:")
+                                           : T(L"IME của Windows:", L"Windows IME:"));
+        ShowWindow(item(kUpdateIme), outdated ? SW_SHOW : SW_HIDE);
         EnableWindow(item(kUninstallIme), installed);
     }
 
     void setupIme(bool install) {
+        const bool update = install && actions_.imeOutdated();
         std::wstring error = actions_.setupIme(hwnd_, install);
         if (!install && !actions_.imeInstalled()) {
             settings_.mechanism = 0;
@@ -198,7 +214,7 @@ private:
         SetForegroundWindow(hwnd_);
         if (!error.empty()) warn(error);
         else if (install)
-            MessageBoxW(hwnd_, T(L"Đã cài IME. Chọn cơ chế \"IME của Windows\" rồi bấm Lưu để dùng.\n"
+            MessageBoxW(hwnd_, update ? imeUpdatedText() : T(L"Đã cài IME. Chọn cơ chế \"IME của Windows\" rồi bấm Lưu để dùng.\n"
                                  L"Ứng dụng đang mở có thể phải mở lại mới dùng được.",
                                  L"The IME is installed. Choose the \"Windows IME\" mechanism and click Save.\n"
                                  L"Apps that are already open may need to be restarted."),
@@ -281,6 +297,7 @@ private:
                 return;
             case kColorV: return pickColor(settings_.colorV);
             case kColorE: return pickColor(settings_.colorE);
+            case kUpdateIme:
             case kInstallIme: return setupIme(true);
             case kUninstallIme: return setupIme(false);
             case kEditMacros: return actions_.editMacros();
@@ -296,6 +313,7 @@ private:
     bool autostart_;
     SettingsActions actions_;
     std::vector<HWND> pages_[kPages];
+    HWND imeLabel_ = nullptr;
 };
 SettingsWindow* SettingsWindow::current = nullptr;
 

@@ -4,6 +4,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <fstream>
 #include <iterator>
 
 #include "ui.h"
@@ -45,6 +46,11 @@ std::wstring exeFolder() {
     wchar_t path[32768];
     std::wstring s(path, GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path))));
     return s.substr(0, s.find_last_of(L'\\') + 1);
+}
+
+std::string readFile(const std::wstring& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
 }
 
 LANGID defaultLanguage() {
@@ -145,6 +151,15 @@ bool writeValue(const wchar_t* name, DWORD type, const void* data, DWORD size) {
 
 bool imeInstalled() {
     return installedLanguage() != 0;
+}
+
+bool imeOutdated() {
+    if (!imeInstalled()) return false;
+    for (const wchar_t* dll : kDlls) {
+        const std::string mine = readFile(exeFolder() + dll);
+        if (!mine.empty() && mine != readFile(installFolder() + L"\\" + dll)) return true;
+    }
+    return false;
 }
 
 int imeInstallElevated(LANGID language) {

@@ -29,7 +29,7 @@ constexpr UINT WM_SHOW_SETTINGS = WM_APP + 2;
 constexpr UINT WM_SPELL_HINT = WM_APP + 3;
 constexpr int kHotkeyToggle = 1, kHotkeyMechanism = 2, kHotkeyFn = 20;   // kHotkeyFn + i: phím F(i+1)
 constexpr UINT_PTR kGameTimer = 1;
-enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps,
+enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps, kMenuUpdateIme,
                    kMenuCharset = 100, kMenuMethod = 200, kMenuTone = 300 };
 
 HWND g_window;
@@ -592,6 +592,10 @@ void switchMechanism() {
 }
 
 std::wstring setupIme(HWND owner, bool install) {
+    static bool busy = false;   // menu khay vẫn bấm được trong lúc chờ Windows hỏi quyền
+    if (busy) return T(L"Đang chờ bạn trả lời hộp thoại xin quyền của Windows.", L"Waiting for the Windows permission prompt.");
+    busy = true;
+    struct Done { ~Done() { busy = false; } } done;
     if (!install) {
         std::wstring error = uninstallIme(owner);
         if (!imeInstalled() && g_settings.mechanism) {
@@ -608,6 +612,17 @@ std::wstring setupIme(HWND owner, bool install) {
 }
 
 void openSettings();
+
+void updateIme() {
+    if (settingsWindowOpen()) return openSettings();   // nút Cập nhật nằm ngay ở đó
+    SetForegroundWindow(g_window);
+    std::wstring error = setupIme(g_window, true);
+    if (error.empty())
+        showTextPopup(g_instance, T(L"Đã cập nhật IME. Hãy mở lại ứng dụng đang dùng.", L"IME updated. Restart the apps you are using."),
+                      RGB(0x1B, 0x7A, 0x3D), g_settings.popupPosition);
+    else
+        MessageBoxW(nullptr, error.c_str(), L"LTAKey", MB_ICONWARNING);
+}
 
 void functionKey(int i) {
     switch (i) {
@@ -678,7 +693,7 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
 void openSettings() {
     showSettingsWindow(g_instance, g_settings, autostartEnabled(),
                        {saveSettingsForm, editMacros, editApps, editKeyMap, openConverter, checkSpelling,
-                        [] { PostMessageW(g_window, WM_COMMAND, kMenuExit, 0); }, imeInstalled, setupIme});
+                        [] { PostMessageW(g_window, WM_COMMAND, kMenuExit, 0); }, imeInstalled, imeOutdated, setupIme});
 }
 
 HMENU radioMenu(UINT base, const wchar_t* const* names, int count, int current) {
@@ -719,6 +734,7 @@ void showMenu() {
     if (imeInstalled())
         AppendMenuW(menu, MF_STRING | (g_settings.mechanism ? MF_CHECKED : 0) | (settingsWindowOpen() ? MF_GRAYED : 0),
                     kMenuIme, T(L"Dùng cơ chế IME", L"Use the Windows IME"));
+    if (imeOutdated()) AppendMenuW(menu, MF_STRING, kMenuUpdateIme, T(L"Cập nhật IME...", L"Update the IME..."));
     AppendMenuW(menu, MF_STRING, kMenuMacros, T(L"Bảng gõ tắt...", L"Macro table..."));
     AppendMenuW(menu, MF_STRING, kMenuApps, T(L"Theo ứng dụng...", L"Per-app settings..."));
     AppendMenuW(menu, MF_STRING, kMenuSpelling, T(L"Kiểm tra chính tả...", L"Spelling check..."));
@@ -747,6 +763,7 @@ void menuCommand(UINT id) {
         case kMenuAppOff: return toggleRule(AppMode::Off);
         case kMenuAppOn: return toggleRule(AppMode::On);
         case kMenuIme: return switchMechanism();
+        case kMenuUpdateIme: return updateIme();
         case kMenuApps: return editApps();
         case kMenuSpelling: return checkSpelling();
         case kMenuMacros: return editMacros();
@@ -878,7 +895,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
                                           nullptr, focusChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
     g_tray.add(g_window, WM_TRAY);
     std::wstring imeError = applyMechanism();
-    if (!imeError.empty()) notify(imeError);
+    if (!imeError.empty()) {
+        notify(imeError);
+    } else if (g_settings.notify && imeOutdated()) {
+        // Không dùng thông báo của Windows: chế độ Không làm phiền sẽ giấu mất
+        showTextPopup(g_instance, T(L"IME đang cài là bản cũ. Bấm vào đây để cập nhật.", L"The installed IME is outdated. Click here to update."),
+                      RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition, g_window, kMenuUpdateIme);
+    }
     foregroundChanged(GetForegroundWindow());
     registerKey(kHotkeyToggle, kHotkeys[g_settings.hotkey]);
     registerKey(kHotkeyMechanism, kMechanismKeys[g_settings.mechanismKey]);

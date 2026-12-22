@@ -7,6 +7,7 @@
 #include "../ime/ime_state.h"
 
 bool imeInstalled();
+bool imeOutdated();   // IME đang cài khác bản đi kèm LTAKey.exe này
 
 // Chạy trong tiến trình có quyền admin (tham số dòng lệnh "--ime-install 0409" / "--ime-uninstall").
 // Trả về mã thoát, 0 là thành công.

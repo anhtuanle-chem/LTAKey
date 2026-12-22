@@ -4,7 +4,9 @@ project(LTAKey LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
-  add_compile_options(/utf-8 /W4)
+  # /Brepro: cùng mã nguồn thì ra cùng file, để LTAKey so được IME đang cài với bản đi kèm
+  add_compile_options(/utf-8 /W4 /Brepro)
+  add_link_options(/Brepro)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
