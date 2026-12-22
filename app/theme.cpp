@@ -195,9 +195,11 @@ HICON makeLetterIcon(wchar_t letter, COLORREF color, COLORREF outline, int size)
         Graphics g(&image);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetPixelOffsetMode(PixelOffsetModeHalf);
-        Pen pen(solid(outline), border * 2);
-        pen.SetLineJoin(LineJoinRound);
-        g.DrawPath(&pen, &path);
+        if (outline != CLR_INVALID) {
+            Pen pen(solid(outline), border * 2);
+            pen.SetLineJoin(LineJoinRound);
+            g.DrawPath(&pen, &path);
+        }
         SolidBrush fill(solid(color));
         g.FillPath(&fill, &path);
     }

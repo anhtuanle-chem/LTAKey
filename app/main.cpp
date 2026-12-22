@@ -269,8 +269,9 @@ void updateTray() {
     int charset = static_cast<int>(composer().charset);
     if (charset) tip += std::wstring(L", ") + kCharsets[charset];
     if (g_settings.hotkey) tip += L" (" + hotkeyName(g_settings.hotkey) + L")";
+    const int outline = vi ? g_settings.outlineV : g_settings.outlineE;
     g_tray.update(vi, static_cast<COLORREF>(vi ? g_settings.letterV : g_settings.letterE),
-                  static_cast<COLORREF>(vi ? g_settings.outlineV : g_settings.outlineE), tip);
+                  g_settings.trayOutline ? static_cast<COLORREF>(outline) : CLR_INVALID, tip);
 }
 
 void notify(const std::wstring& text) {

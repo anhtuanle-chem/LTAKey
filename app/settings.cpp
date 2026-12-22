@@ -66,6 +66,7 @@ const Field kFields[] = {
     {L"LetterE", &Settings::letterE, 0xFFFFFF},
     {L"OutlineV", &Settings::outlineV, 0xFFFFFF},
     {L"OutlineE", &Settings::outlineE, 0xFFFFFF},
+    {L"TrayOutline", &Settings::trayOutline, 1},
     {L"ThemeMode", &Settings::themeMode, 2},
     {L"AccentCustom", &Settings::accentCustom, 1},
     {L"AccentColor", &Settings::accentColor, 0xFFFFFF},

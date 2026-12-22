@@ -16,7 +16,7 @@ void reloadTheme();                  // đọc lại khi Windows đổi nền ho
 void themeWindow(HWND hwnd);         // thanh tiêu đề
 void themeControl(HWND control);     // thanh cuộn, danh sách, ô nhập
 HBRUSH themeBrush(COLORREF color);   // dùng lại, không xoá
-// Chữ có viền trên nền trong suốt. Người gọi tự DestroyIcon.
+// Chữ trên nền trong suốt, outline CLR_INVALID là không viền. Người gọi tự DestroyIcon.
 HICON makeLetterIcon(wchar_t letter, COLORREF color, COLORREF outline, int size);
 
 // Vẽ vào bộ nhớ rồi chép ra một lượt để không nháy

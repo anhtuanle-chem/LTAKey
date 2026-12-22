@@ -34,6 +34,7 @@ struct Settings {
     int rememberPerApp = 0, specialCases = 1, gameMode = 0;
     int letterV = 0x3C28C8, letterE = 0xB46420;     // chữ của biểu tượng khay, COLORREF: 0xBBGGRR
     int outlineV = 0xFFFFFF, outlineE = 0xFFFFFF;   // viền chữ, cũng là nền của ô V/E
+    int trayOutline = 1;                            // 0: biểu tượng khay chỉ có chữ trơn
     int zoom = 0;                               // chỉ số trong kZooms
     int themeMode = 0;             // 0 theo Windows, 1 sáng, 2 tối
     int accentCustom = 0, accentColor = 0xB85F00;   // 0: màu nhấn của Windows

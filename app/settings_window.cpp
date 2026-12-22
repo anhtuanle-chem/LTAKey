@@ -77,6 +77,7 @@ const CheckItem kChecks[] = {
     {L"Cho phép gõ tắt", L"Enable macros", &Settings::macrosEnabled},
     {L"Vẫn gõ tắt khi tắt tiếng Việt", L"Macros also when Vietnamese is off", &Settings::macrosWhenOff},
     {L"Dùng clipboard khi gõ tắt", L"Use clipboard for macros", &Settings::macroClipboard},
+    {L"Viền quanh chữ", L"Outline around the letter", &Settings::trayOutline},
 };
 
 const wchar_t* fnName(int i) {
@@ -270,7 +271,8 @@ private:
         flag(&Settings::englishUi);
         gap();
         heading(T(L"Biểu tượng khay và ô V/E", L"Tray icon and V/E popup"));
-        group(2);
+        group(3);
+        flag(&Settings::trayOutline);
         trayRow(0, T(L"Khi gõ tiếng Việt", L"Vietnamese on"), kLetterV, kOutlineV);
         trayRow(1, T(L"Khi tắt tiếng Việt", L"Vietnamese off"), kLetterE, kOutlineE);
     }
@@ -280,8 +282,8 @@ private:
         on(kLook, add(L"STATIC", text, style, -1, kLeft + kPad + 32, y_ + 2, 170, kRow - 4));
         on(kLook, add(L"STATIC", T(L"Chữ", L"Letter"), style | SS_RIGHT, -1, kEnd - 196, y_ + 2, 44, kRow - 4));
         on(kLook, swatch(T(L"Màu chữ", L"Letter color"), letter, kEnd - 144, y_ + 6, 40, 20, 0, false));
-        on(kLook, add(L"STATIC", T(L"Viền", L"Outline"), style | SS_RIGHT, -1, kEnd - 96, y_ + 2, 48, kRow - 4));
-        on(kLook, swatch(T(L"Màu viền", L"Outline color"), outline, kEnd - 40, y_ + 6, 40, 20, 0, false));
+        outlineParts_[i * 2] = on(kLook, add(L"STATIC", T(L"Viền", L"Outline"), style | SS_RIGHT, -1, kEnd - 96, y_ + 2, 48, kRow - 4));
+        outlineParts_[i * 2 + 1] = on(kLook, swatch(T(L"Màu viền", L"Outline color"), outline, kEnd - 40, y_ + 6, 40, 20, 0, false));
         y_ += kRow;
     }
 
@@ -309,11 +311,13 @@ private:
         const int ids[2][2] = {{kLetterV, kOutlineV}, {kLetterE, kOutlineE}};
         for (int i = 0; i < 2; ++i) {
             for (int k = 0; k < 2; ++k) setSwatch(ids[i][k], static_cast<COLORREF>(colors[i][k]));
-            HICON icon = makeLetterIcon(i ? L'E' : L'V', static_cast<COLORREF>(colors[i][0]), static_cast<COLORREF>(colors[i][1]), px(22));
+            HICON icon = makeLetterIcon(i ? L'E' : L'V', static_cast<COLORREF>(colors[i][0]),
+                                        settings_.trayOutline ? static_cast<COLORREF>(colors[i][1]) : CLR_INVALID, px(22));
             SendMessageW(iconBox_[i], STM_SETICON, reinterpret_cast<WPARAM>(icon), 0);
             if (trayIcons_[i]) DestroyIcon(trayIcons_[i]);
             trayIcons_[i] = icon;
         }
+        showOutlineParts();
     }
     void pickAccent(int i) {
         if (i == kOwnAccent) pickColor(ownAccent_);
@@ -460,6 +464,11 @@ private:
         ShowWindow(item(kEditKeyMap), page_ == kTyping && selected(kMethod) == 6 ? SW_SHOW : SW_HIDE);
     }
 
+    // Tắt viền thì không còn gì để chọn màu viền
+    void showOutlineParts() {
+        for (HWND h : outlineParts_) ShowWindow(h, page_ == kLook && settings_.trayOutline ? SW_SHOWNA : SW_HIDE);
+    }
+
     void showPage(int page) {
         page_ = page;
         for (int p = 0; p < kPages; ++p) {
@@ -467,6 +476,7 @@ private:
             for (HWND h : pages_[p]) ShowWindow(h, p == page ? SW_SHOWNA : SW_HIDE);
         }
         showKeyMapButton();
+        showOutlineParts();
         RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
 
@@ -504,6 +514,10 @@ private:
         if (id >= kAccent && id < kAccent + kAccentCount) {
             if (code == BN_CLICKED) pickAccent(id - kAccent);
             return;
+        }
+        if (id >= kCheck && id < kCheck + static_cast<int>(std::size(kChecks)) && kChecks[id - kCheck].member == &Settings::trayOutline) {
+            settings_.trayOutline = checked(id);
+            return showLook();
         }
         switch (id) {
             case IDCANCEL: return close();
@@ -550,6 +564,7 @@ private:
     std::vector<HWND> pages_[kPages];
     HWND imeLabel_ = nullptr, accentLabel_ = nullptr, iconBox_[2]{};
     HICON trayIcons_[2]{};
+    HWND outlineParts_[4]{};
     int ownAccent_ = RGB(0x5B, 0x6B, 0x8C);
     Page build_ = kTyping;
     int y_ = 0;
