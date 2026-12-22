@@ -8,6 +8,9 @@ constexpr wchar_t kImeStateValue[] = L"State";       // REG_BINARY, ImeState
 constexpr wchar_t kImeMacrosValue[] = L"Macros";     // REG_SZ, nội dung macro.txt
 constexpr wchar_t kImeKeyMapValue[] = L"KeyMap";     // REG_SZ, nội dung keymap.txt
 
+// Đánh dấu phím do LTAKey tự gửi, để hook bỏ qua
+constexpr ULONG_PTR kSelfTag = 0x564B4559;
+
 struct ImeState {
     DWORD size = sizeof(ImeState);   // khác nhau nghĩa là DLL và exe khác phiên bản
     DWORD on = 0;                    // gõ tiếng Việt trong ứng dụng hiện tại

@@ -191,15 +191,33 @@ public:
     STDMETHODIMP OnSetFocus(BOOL) override { return S_OK; }
 
     // Quyết định ở đây, vì chỉ khi trả về FALSE thì ứng dụng mới nhận được phím gốc.
-    // Phím đã xử lý được nhớ lại: ứng dụng có thể hỏi cùng một phím nhiều lần.
+    // Một lần bấm có thể được hỏi nhiều lần rồi mới tới OnKeyDown, nên phím đã xử lý được nhớ lại
+    // cho tới OnKeyDown hoặc khi nhả phím. Không so GetMessageTime(): Windows hỏi từ trong hook,
+    // lúc đó thời điểm của message còn là của message trước.
     STDMETHODIMP OnTestKeyDown(ITfContext* context, WPARAM key, LPARAM info, BOOL* eaten) override {
         if (!eaten) return E_INVALIDARG;
         *eaten = FALSE;
         if (!context) return S_OK;
-        const Seen now{key, info, GetMessageTime()};
-        if (!tested_ || !(now == seen_)) {
+        if (!(tested_ && key == testedKey_ && pressBits(info) == testedBits_)) {
+            if (tested_ && step_.eat) edit(context, step_, true);   // phím trước bị ứng dụng bỏ dở
+            tested_ = false;
             step_ = process(context, key, info);
-            seen_ = now;
+            resend_ = false;
+            // Ô nhập kiểu cũ nhận chữ của IME qua WM_CHAR gửi sau, nên phím kết thúc từ sẽ vượt lên trước.
+            // Dấu câu thì chèn luôn cùng từ; phím khác thì chốt từ xong mới gửi lại.
+            if (!step_.eat && step_.end && key != VK_PACKET && transitory(context)) {
+                const bool command = down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN);
+                const char16_t ch = command || key == VK_RETURN || key == VK_TAB || key == VK_BACK ? 0 : toChar(key, info);
+                step_.eat = true;
+                if (ch) {
+                    step_.text += ch;
+                    step_.same = false;
+                } else {
+                    resend_ = true;
+                }
+            }
+            testedKey_ = key;
+            testedBits_ = pressBits(info);
             tested_ = true;
             if (!step_.eat && step_.end) edit(context, step_, true);
         }
@@ -207,20 +225,27 @@ public:
         return S_OK;
     }
     STDMETHODIMP OnKeyDown(ITfContext* context, WPARAM key, LPARAM info, BOOL* eaten) override {
-        HRESULT hr = OnTestKeyDown(context, key, info, eaten);
-        if (FAILED(hr)) return hr;
+        if (!eaten) return E_INVALIDARG;
+        if (tested_ && key == testedKey_) {
+            *eaten = step_.eat;
+        } else {
+            HRESULT hr = OnTestKeyDown(context, key, info, eaten);
+            if (FAILED(hr)) return hr;
+        }
         tested_ = false;
-        if (*eaten) edit(context, step_, false);
+        if (*eaten && context) {
+            edit(context, step_, false);
+            if (std::exchange(resend_, false)) sendKey(key, info);
+        }
         return S_OK;
     }
-    STDMETHODIMP OnTestKeyUp(ITfContext*, WPARAM, LPARAM, BOOL* eaten) override {
-        if (!eaten) return E_INVALIDARG;
-        *eaten = FALSE;
-        return S_OK;
+    STDMETHODIMP OnTestKeyUp(ITfContext* context, WPARAM key, LPARAM info, BOOL* eaten) override {
+        return OnKeyUp(context, key, info, eaten);
     }
-    STDMETHODIMP OnKeyUp(ITfContext*, WPARAM, LPARAM, BOOL* eaten) override {
+    STDMETHODIMP OnKeyUp(ITfContext*, WPARAM key, LPARAM, BOOL* eaten) override {
         if (!eaten) return E_INVALIDARG;
         *eaten = FALSE;
+        if (key == testedKey_ && !step_.eat) tested_ = false;
         return S_OK;
     }
     STDMETHODIMP OnPreservedKey(ITfContext*, REFGUID, BOOL* eaten) override {
@@ -284,12 +309,25 @@ public:
 
 private:
     using Step = vk::InlineText::Step;
-    struct Seen {
-        WPARAM key = 0;
-        LPARAM info = 0;
-        LONG time = 0;
-        bool operator==(const Seen& o) const { return key == o.key && info == o.info && time == o.time; }
-    };
+    static bool transitory(ITfContext* context) {
+        TF_STATUS status{};
+        return SUCCEEDED(context->GetStatus(&status)) && (status.dwStaticFlags & TF_SS_TRANSITORY);
+    }
+
+    static void sendKey(WPARAM key, LPARAM info) {
+        INPUT in[2]{};
+        for (INPUT& i : in) {
+            i.type = INPUT_KEYBOARD;
+            i.ki.wVk = static_cast<WORD>(key);
+            i.ki.wScan = static_cast<WORD>((info >> 16) & 0xFF);
+            i.ki.dwFlags = (info & 0x01000000) ? KEYEVENTF_EXTENDEDKEY : 0;
+            i.ki.dwExtraInfo = kSelfTag;
+        }
+        in[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+        SendInput(2, in, sizeof(INPUT));
+    }
+
+    static LPARAM pressBits(LPARAM info) { return info & 0x41FF0000; }   // mã quét, phím giữ lặp lại
 
     // Việc sửa văn bản, chạy khi ứng dụng cho phép
     class EditSession : public ITfEditSession {
@@ -530,8 +568,9 @@ private:
     vk::Composer composer_;
     vk::InlineText text_{composer_};
     Step step_;
-    Seen seen_;
-    bool tested_ = false;
+    WPARAM testedKey_ = 0;
+    LPARAM testedBits_ = 0;
+    bool tested_ = false, resend_ = false;
 };
 
 class Factory : public IClassFactory {   // chỉ có một, không cần đếm

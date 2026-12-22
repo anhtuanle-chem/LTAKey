@@ -48,8 +48,17 @@ static void press(WORD vk, bool shift, bool ctrl = false) {
     BOOL eaten = FALSE;
     if (context) {
         g_keys->OnTestKeyDown(context, vk, info, &eaten);
-        g_keys->OnTestKeyDown(context, vk, info, &eaten);   // ứng dụng có thể hỏi hai lần
+        // Windows có thể hỏi nhiều lần, ở thời điểm message khác nhau, và OnKeyDown đến sau đó
+        Sleep(16);
+        PostMessageW(g_edit, WM_NULL, 0, 0);
+        pump();
+        g_keys->OnTestKeyDown(context, vk, info, &eaten);
+        Sleep(16);
+        PostMessageW(g_edit, WM_NULL, 0, 0);
+        pump();
         if (eaten) g_keys->OnKeyDown(context, vk, info, &eaten);
+        BOOL up = FALSE;
+        g_keys->OnTestKeyUp(context, vk, info | 0xC0000000, &up);
         context->Release();
     }
     if (doc) doc->Release();
