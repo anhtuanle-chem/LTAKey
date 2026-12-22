@@ -8,10 +8,10 @@ Dùng engine `ukengine` của UniKey, tác giả Phạm Kim Long.
 custom input methods, 17 character sets, text macros, per-app settings, charset conversion and spelling checks. It works
 as a keyboard hook or as a Windows IME, and does not record or send what you type.
 
-## Code signing policy
+## Chữ ký và quyền riêng tư
 
-Bản phát hành hiện chưa có chữ ký số, nên Windows có thể hỏi lại khi bạn mở file cài.
-Xem [Code signing policy](docs/CODE_SIGNING.md) (gồm cả chính sách quyền riêng tư).
+Các file của LTAKey có chữ ký tự cấp tên **letuananh**. Windows không nhận ra người cấp nên vẫn có thể hỏi lại khi mở file cài.
+Xem [Chữ ký và quyền riêng tư](docs/CHU-KY.md).
 
 ## Build
 
@@ -33,7 +33,7 @@ Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "Ph
 
 Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
 Số phiên bản lấy từ `CMakeLists.txt`.
-Trên GitHub, đẩy thẻ `vX.Y.Z` thì `.github/workflows/build.yml` tự build, chạy test và tạo bản phát hành nháp.
+Muốn gói có chữ ký thì chạy `create-cert.ps1` một lần trước.
 
 ## Theo từng ứng dụng
 
