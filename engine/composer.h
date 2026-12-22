@@ -16,6 +16,7 @@ public:
     Edit restoreWord();        // trả từ đang gõ về phím gốc; passThrough nếu không có gì để trả
     Edit backspace();
     void reset();
+    bool newLine() const { return capNext_ && screen_.empty(); }   // vừa Enter, chưa gõ gì
     const std::u16string& recent() const { return screen_; }   // chữ vừa gõ, để kiểm tra chính tả
     bool macroStarts() const;  // các phím vừa gõ có thể là phần đầu của một từ gõ tắt
     void loadMacros(std::istream& utf8);   // định dạng evkmacro.txt: tắt||nội dung

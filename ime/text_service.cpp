@@ -168,6 +168,7 @@ public:
             categories->RegisterGUID(kPlainAttribute, &attribute_);
         Ptr<ITfDocumentMgr> doc;
         if (SUCCEEDED(mgr->GetFocus(doc.put())) && doc) watch(doc.get());
+        lastDoc_ = doc.get();
         return S_OK;
     }
     STDMETHODIMP Deactivate() override {
@@ -264,7 +265,11 @@ public:
             Ptr<ITfDocumentMgr> doc;
             if (!now || (SUCCEEDED(compositionContext_->GetDocumentMgr(doc.put())) && doc.get() == now)) return S_OK;
         }
-        finishNow();
+        // Tương tự, Enter trong Excel làm focus tắt rồi bật lại: vẫn nhớ là vừa xuống dòng để viết hoa
+        const bool keep = !composition_ && composer_.newLine() && (!now || now == lastDoc_);
+        if (now) lastDoc_ = now;
+        if (keep) tested_ = false;
+        else finishNow();
         watch(now);
         return S_OK;
     }
@@ -567,6 +572,7 @@ private:
     TfGuidAtom attribute_ = TF_INVALID_GUIDATOM;
     Ptr<ITfContext> watched_, compositionContext_;
     Ptr<ITfComposition> composition_;
+    ITfDocumentMgr* lastDoc_ = nullptr;   // chỉ để so sánh, không dùng tới đối tượng
 
     HKEY key_ = nullptr;
     ImeState state_;

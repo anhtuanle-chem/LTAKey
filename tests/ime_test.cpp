@@ -12,6 +12,7 @@
 static HWND g_edit;
 static ITfThreadMgr* g_mgr;
 static ITfKeyEventSink* g_keys;
+static ITfThreadMgrEventSink* g_focus;
 static int g_total, g_failed;
 static HKEY g_root;
 
@@ -74,7 +75,23 @@ static void press(WORD vk, bool shift, bool ctrl = false) {
     Sleep(1);
 }
 
-// '<' Backspace, '\n' Enter, '{' mũi tên trái, '~' Esc
+// Báo đổi focus như Windows: tắt, (sang văn bản khác), rồi về văn bản cũ
+static void refocus(bool viaOther) {
+    ITfDocumentMgr *doc = nullptr, *other = nullptr;
+    g_mgr->GetFocus(&doc);
+    g_focus->OnSetFocus(nullptr, doc);
+    if (viaOther && SUCCEEDED(g_mgr->CreateDocumentMgr(&other))) {
+        g_focus->OnSetFocus(other, nullptr);
+        g_focus->OnSetFocus(nullptr, other);
+        other->Release();
+    }
+    g_focus->OnSetFocus(doc, nullptr);
+    if (doc) doc->Release();
+    pump();
+}
+
+// '<' Backspace, '\n' Enter, '{' mũi tên trái, '~' Esc,
+// '^' focus tắt rồi bật lại (như Excel sau Enter), '|' sang ô khác rồi quay về
 static void check(const char* keys, const wchar_t* want) {
     press(VK_ESCAPE, false);
     SetWindowTextW(g_edit, L"");
@@ -84,6 +101,7 @@ static void check(const char* keys, const wchar_t* want) {
         else if (*k == '\n') press(VK_RETURN, false);
         else if (*k == '{') press(VK_LEFT, false);
         else if (*k == '~') press(VK_ESCAPE, false);
+        else if (*k == '^' || *k == '|') refocus(*k == '|');
         else {
             SHORT v = VkKeyScanW(static_cast<wchar_t>(*k));
             press(LOBYTE(v), (HIBYTE(v) & 1) != 0);
@@ -126,6 +144,7 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
     service->QueryInterface(IID_ITfKeyEventSink, reinterpret_cast<void**>(&g_keys));
+    service->QueryInterface(IID_ITfThreadMgrEventSink, reinterpret_cast<void**>(&g_focus));
 
     TfClientId id = 0;
     CoCreateInstance(CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER, IID_ITfThreadMgr, reinterpret_cast<void**>(&g_mgr));
@@ -180,6 +199,8 @@ int wmain(int argc, wchar_t** argv) {
     check("tie6ng1 ", L"tiÕng ");
     s.method = 0; s.charset = 0; s.autoCapitalize = 1; publish(s);
     check("xong. ddi\nas", L"xong. Đi\rÁ");
+    check("as\n^ddi^as", L"á\rĐiá");
+    check("as\n|ddi", L"á\rđi");
     s.autoCapitalize = 0; publish(s);
     check("hoaf thuyr", L"hòa thủy");
     s.modernTone = 1; publish(s);
@@ -189,6 +210,7 @@ int wmain(int argc, wchar_t** argv) {
 
     service->Deactivate();
     g_keys->Release();
+    g_focus->Release();
     service->Release();
     g_mgr->Deactivate();
     DestroyWindow(frame);
