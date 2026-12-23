@@ -40,6 +40,7 @@ const Field kFields[] = {
     {L"SpellHint", &Settings::spellHint, 1},
     {L"AiLive", &Settings::aiLive, 1},
     {L"AiStatus", &Settings::aiStatus, 1},
+    {L"AiConsent", &Settings::aiConsent, 1},
     {L"UsLayoutOnly", &Settings::usLayoutOnly, 1},
     {L"SuggestFix1", &Settings::suggestFix1, 1},
     {L"SuggestFix2", &Settings::suggestFix2, 1},
@@ -50,6 +51,7 @@ const Field kFields[] = {
     {L"MechanismCode", &Settings::mechanismKey, 0xFFF},
     {L"RestoreCode", &Settings::restoreKey, 0xFFF},
     {L"SpellCode", &Settings::spellKey, 0xFFF},
+    {L"AiCode", &Settings::aiKey, 0xFFF},
     {L"FnModifiers", &Settings::fnModifiers, 15},
     {L"FnKeys", &Settings::fnKeys, 0xFFF},
     {L"F4Charset", &Settings::f4Charset, kCharsetCount - 1},
@@ -136,6 +138,7 @@ Settings loadSettings() {
         letter = plain ? back : ink;
         outline = plain ? (ink == 0 ? 0 : 0xFFFFFF) : back;
     };
+    if (s.aiLive) s.aiConsent = 1;   // bản cũ chỉ bật được sau khi đã hỏi
     readIcon(L"LetterV", L"ColorV", L"InkV", s.letterV, s.outlineV);
     readIcon(L"LetterE", L"ColorE", L"InkE", s.letterE, s.outlineE);
     return s;

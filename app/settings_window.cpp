@@ -3,12 +3,14 @@
 #include <commdlg.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
 #include "ai_check.h"
 #include "guide_window.h"
 #include "hotkey.h"
+#include "http.h"
 #include "theme.h"
 #include "tray.h"
 #include "ui.h"
@@ -27,19 +29,20 @@ namespace {
 enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kLetterV, kOutlineV, kLetterE, kOutlineE,
-    kSpelling, kMechanismKey, kInstallIme, kUninstallIme, kConvertClipboard, kMacroTable,
-    kZoom, kLicense, kFolder, kReleases, kCheckUpdate, kInstallUpdate, kUpdateNow, kGuide, kAiSettings, kSpellKey,
+    kSpelling, kMechanismKey, kInstallIme, kUninstallIme, kConvertClipboard,
+    kZoom, kLicense, kFolder, kReleases, kCheckUpdate, kInstallUpdate, kUpdateNow, kGuide, kSpellKey, kAiKeys,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
     kThemeMode = 240,  // 3 nút: theo Windows, sáng, tối
     kTone = 244, kMechanism = 246, kLanguage = 248,   // mỗi mục 2 nút, nút đầu là giá trị 0
     kAccent = 250,     // các ô màu nhấn
-    kFreeAi = 270,     // kFreeAi + i: hãng thứ i trong aiProviders()
+    kAiProvider = 270, kAiKey, kAiGetKey, kAiModel, kAiTest, kAiForget, kAiStatus, kAiLevel,
     kCheck = 300       // các công tắc trong kChecks
 };
 
-enum Page { kTyping, kAdvanced, kTools, kGeneral, kAbout, kPages };
+enum Page { kTyping, kAdvanced, kAi, kGeneral, kAbout, kPages };
+static_assert(kAi == kAiPage);
 
 // Màu nhấn có sẵn. Ô đầu là màu của Windows, ô cuối do người dùng tự chọn.
 struct Accent { const wchar_t *vi, *en; COLORREF color; };
@@ -78,11 +81,11 @@ const CheckItem kChecks[] = {
      L"Gõ xong một từ sai thì hiện ô nhỏ gợi ý cách viết đúng, theo từ điển trên máy. Bấm Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua.",
      L"Shows a hint when you misspell a word, using the built-in dictionary. Press Ctrl+Space or click it to fix the word, or keep typing to ignore it."},
     {L"AI soát lỗi khi đang gõ", L"AI checks as you type", &Settings::aiLive,
-     L"Mỗi khi bạn ngừng gõ, câu vừa gõ được gửi tới AI đã chọn. Có lỗi thì hiện gợi ý: Ctrl+dấu cách để sửa, gõ tiếp để bỏ qua. Bỏ qua ô mật khẩu. Mỗi lần gửi tính vào lượt dùng của key.",
-     L"When you pause, the sentence you just typed goes to the chosen AI. If it finds a mistake, press Ctrl+Space to fix it or keep typing. Password boxes are skipped. Each check counts toward your key's usage."},
+     L"Câu bạn đang gõ được gửi tới AI ngay trong lúc gõ, cứ vài chữ một lần. Có lỗi thì hiện gợi ý: Ctrl+dấu cách để sửa, gõ tiếp để bỏ qua. Bỏ qua ô mật khẩu. Mỗi lần gửi tính vào lượt dùng của key.",
+     L"The sentence you are typing goes to the AI every few words. If it finds a mistake, press Ctrl+Space to fix it or keep typing. Password boxes are skipped. Each check counts toward your key's usage."},
     {L"Hiện trạng thái AI khi gõ", L"Show AI status as you type", &Settings::aiStatus,
-     L"Hiện ô nhỏ cho biết AI đang soát hay không thấy lỗi. Tắt thì chỉ hiện khi có lỗi chính tả hoặc AI gặp trục trặc.",
-     L"Shows a small box while the AI is checking and when it finds nothing. When off, it appears only for mistakes and problems."},
+     L"Mỗi khi bạn ngừng gõ, hiện ô nhỏ cho biết AI đang soát hay không thấy lỗi. Tắt thì chỉ hiện khi có lỗi chính tả hoặc AI gặp trục trặc.",
+     L"When you pause, shows a small box while the AI is checking and when it finds nothing. When off, it appears only for mistakes and problems."},
     {L"Nhớ chế độ V/E theo ứng dụng", L"Remember V/E per app", &Settings::rememberPerApp,
      L"Bật hay tắt tiếng Việt ở ứng dụng nào thì lần sau quay lại ứng dụng đó vẫn giữ như vậy.",
      L"Each app keeps the Vietnamese on/off state you last used in it."},
@@ -166,19 +169,35 @@ const wchar_t* imeUpdatedText() {
              L"The IME is updated. Apps that are already open use it after a restart.");
 }
 
+bool askAiConsent(HWND owner, int provider) {
+    const std::wstring ai = aiProviders()[provider].name;
+    return MessageBoxW(owner, (T(L"Khi bật, câu bạn đang gõ trong mọi ứng dụng sẽ được gửi tới ", L"The sentences you type in every app will be sent to ") + ai +
+                               T(L" ngay trong lúc gõ. LTAKey bỏ qua ô mật khẩu và chế độ E, nhưng không biết nội dung nào khác là riêng tư.\n\nBật chứ?",
+                                 L" while you type. LTAKey skips password boxes and E mode, but cannot tell what else is private.\n\nTurn it on?")).c_str(),
+                       L"LTAKey", MB_ICONWARNING | MB_YESNO | (owner ? 0 : MB_SETFOREGROUND | MB_TOPMOST)) == IDYES;
+}
+
 namespace {
 
 class SettingsWindow : public Dialog {
 public:
-    SettingsWindow(const Settings& s, bool autostart, SettingsActions a)
-        : settings_(s), before_(s), autostart_(autostart), autostartBefore_(autostart), actions_(std::move(a)) { current = this; }
+    SettingsWindow(const Settings& s, bool autostart, SettingsActions a, int page)
+        : settings_(s), before_(s), autostart_(autostart), autostartBefore_(autostart), actions_(std::move(a)) {
+        current = this;
+        page_ = page < 0 ? 0 : page;
+    }
     ~SettingsWindow() override {
         current = nullptr;
         for (HICON icon : trayIcons_) if (icon) DestroyIcon(icon);
+        SecureZeroMemory(ai_.key.data(), ai_.key.size() * sizeof(wchar_t));
         if (!saved_) preview(before_);   // chưa lưu thì trả lại màu cũ
     }
     static SettingsWindow* current;
     void refreshUpdate() { showUpdate(); }
+    void show(int page) {   // đang mở mà được gọi lại
+        front();
+        if (page >= 0 && page != page_) showPage(page);
+    }
 
 private:
     static constexpr int kX = 156, kCol = 300, kGap = 10, kWide = 2 * kCol + kGap;   // hai cột thẻ
@@ -258,7 +277,7 @@ private:
 
     void build() override {
         struct { const wchar_t *vi, *en; wchar_t icon; } const nav[kPages] = {
-            {L"Gõ phím", L"Typing", 0xE765}, {L"Nâng cao", L"Advanced", 0xE9E9}, {L"Công cụ, AI", L"Tools, AI", 0xE90F},
+            {L"Gõ phím", L"Typing", 0xE765}, {L"Nâng cao", L"Advanced", 0xE9E9}, {L"Trợ lý AI", L"AI assistant", 0xE945},
             {L"Cài đặt chung", L"General", 0xE713}, {L"Thông tin", L"About", 0xE946}};
         for (int i = 0; i < kPages; ++i) {
             HWND h = navItem(T(nav[i].vi, nav[i].en), nav[i].icon, kNavItem + i, 12, 8 + i * 37, 132);
@@ -267,7 +286,7 @@ private:
 
         buildTyping();
         buildAdvanced();
-        buildTools();
+        buildAi();
         buildGeneral();
         buildAbout();
 
@@ -288,9 +307,8 @@ private:
         button(T(L"Lưu", L"Save"), IDOK, kX + kWide - 192, kFoot, 92, true);
         button(T(L"Huỷ", L"Cancel"), IDCANCEL, kX + kWide - 92, kFoot, 92);
         load();
-        showAi();
         showUpdate();
-        showPage(0);
+        showPage(page_);
     }
 
     void buildTyping() {
@@ -368,46 +386,70 @@ private:
         about(T(L"Đánh dấu những phím bạn muốn dùng. Bấm cùng các phím đã chọn ở trên.", L"Tick the keys you want to use, together with the keys chosen above."));
     }
 
-    void buildTools() {
-        begin(kTools);
-        const wchar_t* open = T(L"Mở", L"Open");
-        rows(0, T(L"Trợ lý AI", L"AI assistant"), 4);
-        aiLabel_ = name(L"", kInner - 92);
-        on(button(L"", kAiSettings, end_ - 84, y_ + 2, 84, false, 26));
+    void buildAi() {
+        begin(kAi);
+        // Kết nối: mọi việc với key nằm ngay đây, không mở thêm cửa sổ
+        box(0, T(L"Kết nối AI", L"AI connection"), kHead + 3 * kRow + 42, true);
+        const int x = left_ + kPad + 84, side = 140, w = end_ - side - 8 - x;
+        name(T(L"Dịch vụ", L"Provider"), 80);
+        on(combo(kAiProvider, x, y_ + 2, w, 26));
+        for (const AiProvider& p : aiProviders())
+            addItem(kAiProvider, (std::wstring(p.name) + (p.free ? T(L"  \u00B7  có gói miễn phí", L"  \u00B7  free tier") : L"")).c_str());
+        about(T(L"Mỗi dịch vụ giữ key riêng, nên bạn có thể nhập vài key rồi đổi qua lại. Gemini, Groq và OpenRouter có gói miễn phí.",
+                L"Each provider keeps its own key, so you can enter several and switch between them. Gemini, Groq and OpenRouter have a free tier."));
+        tip(on(button(L"", kAiGetKey, end_ - side, y_ + 2, side, false, 26)),
+            T(L"Mở trang của dịch vụ này trong trình duyệt. Bạn đăng nhập và tạo key ở đó, rồi chép về ô bên dưới.",
+              L"Opens this provider's page in your browser. Sign in, create a key there and paste it below."));
+        described_ = pages_[build_].size();
         y_ += kRow;
-        about(T(L"Chọn Gemini, ChatGPT, Claude hoặc AI khác, nhập API key và chọn model.", L"Choose Gemini, ChatGPT, Claude or another AI, enter its API key and pick a model."));
-        act(T(L"Soát văn bản, nên dùng AI", L"Check a text, AI is best"), open, kSpelling);
-        about(T(L"Dán một đoạn văn để tìm lỗi chính tả. AI chính xác nhất vì hiểu nghĩa của câu. Từ điển trên máy nhanh, không cần mạng, nhưng bỏ sót nhiều hơn.",
-                L"Paste a text to find misspellings. AI is the most accurate because it understands the sentence. The built-in dictionary is fast and offline but misses more."));
+        name(L"API key", 80);
+        HWND key = on(add(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD, kAiKey, x, y_ + 2, w, 26, WS_EX_CLIENTEDGE));
+        SendMessageW(key, EM_SETLIMITTEXT, 500, 0);
+        hint(key, L"");
+        about(T(L"Key được mã hoá theo tài khoản Windows của bạn rồi lưu trong ai.ini cạnh LTAKey.exe. Chép file này sang máy khác thì không đọc được.",
+                L"The key is encrypted for your Windows account and saved in ai.ini next to LTAKey.exe. The file cannot be read on another computer."));
+        tip(on(button(T(L"Kiểm tra kết nối", L"Test connection"), kAiTest, end_ - side, y_ + 2, side, false, 26)),
+            T(L"Lấy danh sách model rồi nhờ AI sửa một câu mẫu có sẵn, để biết chắc key và model chạy được. Chạy được thì lưu luôn. Tốn một lượt dùng rất nhỏ.",
+              L"Gets the model list, then asks the AI to fix a built-in sample sentence, so you know the key and model really work. Saves them if they do. Uses one very small request."));
+        described_ = pages_[build_].size();
+        y_ += kRow;
+        name(L"Model", 80);
+        on(combo(kAiModel, x, y_ + 2, w, 26));
+        about(T(L"Dùng khi soát một đoạn văn. Bấm \"Kiểm tra kết nối\" để lấy danh sách mới nhất. Khi đang gõ, Gemini luôn dùng bản flash-lite vì trả lời nhanh nhất.",
+                L"Used when checking a text. Click \"Test connection\" to get the current list. While you type, Gemini always uses flash-lite, its fastest model."));
+        tip(on(button(T(L"Xoá key", L"Forget key"), kAiForget, end_ - side, y_ + 2, side, false, 26)), T(L"Xoá key của dịch vụ này khỏi máy.", L"Deletes this provider's key from this computer."));
+        described_ = pages_[build_].size();
+        y_ += kRow;
+        on(add(L"STATIC", L"", SS_NOPREFIX, kAiStatus, left_ + kPad, y_ + 3, kWide - 2 * kPad, 36));
+
+        rows(0, T(L"Khi đang gõ", L"As you type"), 4);
         flag(&Settings::aiLive);
+        pick(T(L"Tìm lỗi", L"Look for"), kAiLevel, 168);
+        addItem(kAiLevel, T(L"Chính tả", L"Spelling"));
+        addItem(kAiLevel, T(L"Chính tả và ngữ pháp", L"Spelling and grammar"));
+        about(T(L"Mức soát của AI, áp dụng cả khi soát một đoạn văn. Chọn thêm ngữ pháp thì AI nhắc cả từ thừa, thiếu từ, sai trật tự từ.",
+                L"What the AI looks for, also when checking a text. With grammar it also reports missing, repeated or misplaced words."));
         flag(&Settings::aiStatus);
-        rows(1, T(L"Văn bản", L"Text"), 4);
+        keyRow(T(L"Bật/tắt nhanh", L"Quick on/off"), kAiKeys, false);
+        about(T(L"Bật hoặc tắt \"AI soát lỗi khi đang gõ\" ở bất kỳ đâu, ví dụ trước khi viết nội dung riêng tư.",
+                L"Turns \"AI checks as you type\" on or off anywhere, for example before writing something private."));
+
+        rows(1, T(L"Văn bản có sẵn", L"Existing text"), 4);
         keyRow(T(L"Soát chữ đã chọn", L"Check selection"), kSpellKey, false);
         about(T(L"Bôi đen chữ ở bất kỳ ứng dụng nào rồi bấm phím này. LTAKey soát bằng từ điển, rồi gửi đoạn đó tới AI nếu bạn đã nhập key. Bấm \"Thay chỗ cũ\" để đưa bản đã sửa về chỗ đang chọn.",
                 L"Select text in any app and press this shortcut. LTAKey checks it with the dictionary, then sends it to the AI if you entered a key. Click \"Replace\" to put the corrected text back."));
+        const wchar_t* open = T(L"Mở", L"Open");
+        act(T(L"Soát một đoạn văn", L"Check a text"), open, kSpelling);
+        about(T(L"Dán một đoạn văn để tìm lỗi chính tả. AI chính xác nhất vì hiểu nghĩa của câu. Từ điển trên máy nhanh, không cần mạng, nhưng bỏ sót nhiều hơn.",
+                L"Paste a text to find misspellings. AI is the most accurate because it understands the sentence. The built-in dictionary is fast and offline but misses more."));
         act(T(L"Chuyển mã tiếng Việt", L"Vietnamese converter"), open, kConverter);
         about(T(L"Đổi văn bản giữa Unicode, TCVN3, VNI và các bảng mã khác, đổi chữ hoa thường, bỏ dấu. Dùng được với clipboard và file .txt.",
                 L"Converts text between Unicode, TCVN3, VNI and other charsets, changes letter case and removes marks. Works on the clipboard and .txt files."));
         act(T(L"Chuyển mã clipboard", L"Convert the clipboard"), T(L"Chuyển", L"Convert"), kConvertClipboard);
         about(T(L"Đổi ngay chữ trong clipboard theo hai bảng mã đã chọn trong \"Chuyển mã tiếng Việt\".", L"Converts the clipboard text at once, using the charsets chosen in \"Vietnamese converter\"."));
-        act(T(L"Bảng gõ tắt", L"Macro table"), open, kMacroTable);
-        about(T(L"Danh sách từ tắt và nội dung thay thế.", L"Your short forms and their full text."));
-
-        // Lối đi thẳng tới các hãng cho dùng miễn phí
-        box(0, T(L"AI có gói miễn phí", L"AI with a free tier"), kHead + 4 * kRow + 6, true);
-        const wchar_t* use = T(L"Thiết lập", L"Set up");
-        const auto& all = aiProviders();
-        for (int i = 0; i < static_cast<int>(all.size()); ++i) {
-            if (!all[i].free) continue;
-            on(add(L"STATIC", all[i].name, SS_NOPREFIX | SS_CENTERIMAGE, -1, left_ + kPad, y_ + 1, 100, kRow - 2));
-            on(add(L"STATIC", T(all[i].shortVi, all[i].shortEn), SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, left_ + kPad + 104, y_ + 1, kWide - 2 * kPad - 200, kRow - 2));
-            on(button(use, kFreeAi + i, end_ - 84, y_ + 2, 84, false, 26));
-            about(T(all[i].noteVi, all[i].noteEn));
-            y_ += kRow;
-        }
-        on(add(L"STATIC", T(L"ChatGPT, Claude, DeepSeek, Mistral và Grok cũng dùng được, nhưng API của các hãng này tính phí.",
-                            L"ChatGPT, Claude, DeepSeek, Mistral and Grok also work, but their APIs are paid."), SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, left_ + kPad, y_ + 1, kWide - 2 * kPad, kRow - 2));
-        about(T(L"Gói ChatGPT Plus hay Claude Pro không gồm API, API được tính tiền riêng.", L"ChatGPT Plus and Claude Pro do not include the API, which is billed separately."));
+        select(kAiProvider, ai_.provider);
+        select(kAiLevel, ai_.grammar);
+        showProvider();
     }
 
     void buildGeneral() {
@@ -591,16 +633,118 @@ private:
     }
     bool changed() const {
         const Settings now = collect();   // chỉ gồm các số nguyên
-        return memcmp(&now, &before_, sizeof(now)) || checked(kAutostart) != autostartBefore_;
+        return memcmp(&now, &before_, sizeof(now)) || checked(kAutostart) != autostartBefore_ || aiEdited();
     }
 
-    static void aiSettings(int provider) {
-        showAiSettings([] { if (current) current->showAi(); }, provider);
+    // ---- Trang Trợ lý AI. ai_: hãng đang chọn, với key và model đã lưu của hãng đó ----
+
+    void aiStatus(const std::wstring& text) { SetWindowTextW(item(kAiStatus), text.c_str()); }
+    void showProvider() {
+        const AiProvider& p = aiProviders()[ai_.provider];
+        SetWindowTextW(item(kAiKey), L"");
+        hint(item(kAiKey), ai_.key.empty() ? T(L"Dán key vào đây", L"Paste your key here") : T(L"Đã lưu một key. Dán key mới để thay", L"A key is saved. Paste a new one to replace it"));
+        InvalidateRect(item(kAiKey), nullptr, TRUE);
+        SetWindowTextW(item(kAiGetKey), p.free ? T(L"Lấy key miễn phí", L"Get a free key") : T(L"Lấy key", L"Get a key"));
+        EnableWindow(item(kAiForget), !ai_.key.empty());
+        models_.assign(p.models.begin(), p.models.end());
+        showModels(ai_.model);
+        aiStatus(T(p.noteVi, p.noteEn));
     }
-    void showAi() {
-        const AiConfig c = loadAiConfig();
-        SetWindowTextW(aiLabel_, (std::wstring(aiProviders()[c.provider].name) + (c.key.empty() ? T(L": chưa có key", L": no key yet") : T(L": đã có key", L": key saved"))).c_str());
-        SetWindowTextW(item(kAiSettings), c.key.empty() ? T(L"Nhập key", L"Add key") : T(L"Thay đổi", L"Change"));
+    void showModels(const std::wstring& chosen) {
+        SendMessageW(item(kAiModel), CB_RESETCONTENT, 0, 0);
+        auto at = std::find(models_.begin(), models_.end(), chosen);
+        if (at == models_.end()) at = models_.insert(models_.begin(), chosen);
+        for (const std::wstring& m : models_) addItem(kAiModel, m.c_str());
+        select(kAiModel, static_cast<int>(at - models_.begin()));
+    }
+    // Lấy từ các ô. Trả về false nếu key chưa dùng được, đã báo cho người dùng.
+    bool collectAi(AiConfig& c, bool needKey) {
+        c = ai_;
+        c.model = models_[selected(kAiModel)];
+        c.grammar = selected(kAiLevel) == 1;
+        std::wstring typed = text(kAiKey);
+        while (!typed.empty() && typed.back() <= L' ') typed.pop_back();
+        while (!typed.empty() && typed.front() <= L' ') typed.erase(0, 1);
+        if (!typed.empty()) c.key = typed;
+        if (typed.empty() ? !needKey || !c.key.empty() : aiKeyLooksValid(typed)) return true;
+        if (page_ != kAi) showPage(kAi);
+        warn(typed.empty() ? T(L"Hãy dán API key trước.", L"Paste an API key first.")
+                           : T(L"Đây không giống một API key. Hãy chép lại cả key, không có dấu cách.",
+                               L"This does not look like an API key. Copy the whole key again, without spaces."));
+        SetFocus(item(kAiKey));
+        return false;
+    }
+    bool aiEdited() const {
+        const AiConfig old = loadAiConfig();
+        return old.provider != ai_.provider || old.model != models_[selected(kAiModel)] || old.grammar != (selected(kAiLevel) == 1) || GetWindowTextLengthW(item(kAiKey));
+    }
+    bool saveAi(const AiConfig& c) {
+        if (!saveAiConfig(c)) {
+            warn(T(L"Không lưu được file ai.ini.", L"Could not save ai.ini."));
+            return false;
+        }
+        ai_ = c;
+        actions_.aiChanged();
+        return true;
+    }
+    void stopTest() {
+        job_.reset();
+        EnableWindow(item(kAiTest), TRUE);
+    }
+    void testAi() {
+        if (!collectAi(testing_, true)) return;
+        job_ = startAiKeyTest(hwnd_, kPosted, testing_);
+        if (!job_) return warn(T(L"Không bắt đầu được, hãy thử lại.", L"Could not start, try again."));
+        EnableWindow(item(kAiTest), FALSE);
+        aiStatus(T(L"Đang hỏi máy chủ...", L"Asking the server..."));
+    }
+    void posted(WPARAM, LPARAM) override {
+        if (!job_ || !job_->done) return;
+        const std::shared_ptr<AiJob> job = job_;
+        stopTest();
+        const std::wstring model = testing_.model;
+        const bool known = job->models.empty() || std::find(job->models.begin(), job->models.end(), model) != job->models.end();
+        if (!job->models.empty()) {
+            models_ = job->models;
+            showModels(model);
+        }
+        if (job->reply.status != vk::AiStatus::Ok) {
+            aiStatus(job->models.empty() ? L"" : T(L"Key đúng, nhưng AI chưa soát được câu thử. Hãy chọn model khác rồi thử lại.",
+                                                   L"The key is right, but the AI could not check the sample. Choose another model and test again."));
+            return warn(aiErrorText(job->reply, testing_.provider));
+        }
+        if (!saveAi(testing_)) return;
+        SetWindowTextW(item(kAiKey), L"");
+        hint(item(kAiKey), T(L"Đã lưu một key. Dán key mới để thay", L"A key is saved. Paste a new one to replace it"));
+        InvalidateRect(item(kAiKey), nullptr, TRUE);
+        EnableWindow(item(kAiForget), TRUE);
+        const std::wstring seconds = std::to_wstring(job->ms / 1000) + T(L",", L".") + std::to_wstring(job->ms / 100 % 10);
+        const bool right = std::any_of(job->reply.fixes.begin(), job->reply.fixes.end(), [](const vk::AiFix& f) { return f.right.find(u"giành") != std::u16string::npos; });
+        std::wstring done = right ? T(L"Kết nối tốt, đã lưu. AI sửa đúng câu thử sau ", L"Connected and saved. The AI fixed the sample in ") + seconds + T(L" giây.", L" seconds.")
+                                  : T(L"Kết nối được, đã lưu. AI trả lời sau ", L"Connected and saved. The AI answered in ") + seconds +
+                                        T(L" giây nhưng bỏ sót lỗi trong câu thử. Model khác có thể tốt hơn.", L" seconds but missed the sample mistake. Another model may do better.");
+        if (!known) done += T(L" Model đang chọn không có trong danh sách của tài khoản, nên chọn model khác.", L" The chosen model is not in your account's list, so choose another one.");
+        else if (!checked(liveCheck())) done += T(L" Hãy bật \"AI soát lỗi khi đang gõ\" bên dưới rồi bấm Lưu.", L" Turn on \"AI checks as you type\" below, then click Save.");
+        aiStatus(done);
+    }
+    static int liveCheck() {   // số của công tắc "AI soát lỗi khi đang gõ"
+        for (int i = 0; i < static_cast<int>(std::size(kChecks)); ++i)
+            if (kChecks[i].member == &Settings::aiLive) return kCheck + i;
+        return 0;
+    }
+    void changeProvider() {
+        stopTest();
+        ai_ = loadAiConfig(selected(kAiProvider));
+        showProvider();
+    }
+    void forgetKey() {
+        AiConfig c = loadAiConfig(ai_.provider);
+        c.key.clear();
+        SetFocus(item(kAiKey));
+        if (!saveAi(c)) return;
+        showProvider();
+        aiStatus(T(L"Đã xoá key khỏi máy này. Muốn huỷ hẳn key, hãy xoá nó trên trang của dịch vụ.",
+                   L"The key was deleted from this computer. To revoke it, delete it on the provider's site."));
     }
 
     void help() override {
@@ -657,6 +801,7 @@ private:
         select(kMethod, settings_.method);
         setKey(kHotkey, settings_.hotkey);
         setKey(kSpellKey, settings_.spellKey);
+        setKey(kAiKeys, settings_.aiKey);
         setKey(kRestoreKey, settings_.restoreKey);
         select(kF4Charset, settings_.f4Charset);
         select(kPopupPosition, settings_.popupPosition);
@@ -680,6 +825,7 @@ private:
         s.mechanismKey = keyOf(kMechanismKey);
         s.hotkey = keyOf(kHotkey);
         s.spellKey = keyOf(kSpellKey);
+        s.aiKey = keyOf(kAiKeys);
         s.restoreKey = keyOf(kRestoreKey);
         s.zoom = selected(kZoom);
         s.f4Charset = selected(kF4Charset);
@@ -718,12 +864,14 @@ private:
 
     // Phím tắt trùng nhau, hoặc trùng phím chức năng đang bật
     static std::wstring clashing(const Settings& s) {
-        if (s.hotkey && (s.hotkey == s.mechanismKey || s.hotkey == s.spellKey)) return hotkeyName(s.hotkey);
-        if (s.spellKey && s.spellKey == s.mechanismKey) return hotkeyName(s.spellKey);
+        const int keys[] = {s.hotkey, s.mechanismKey, s.spellKey, s.aiKey};
+        for (int i = 0; i < 4; ++i)
+            for (int k = i + 1; k < 4; ++k)
+                if (keys[i] && keys[i] == keys[k]) return hotkeyName(keys[i]);
         const UINT m = (s.fnModifiers & 1 ? MOD_CONTROL : 0) | (s.fnModifiers & 2 ? MOD_SHIFT : 0) | (s.fnModifiers & 4 ? MOD_ALT : 0) |
                        (s.fnModifiers & 8 ? MOD_WIN : 0);
         for (int i = 0; i < 12; ++i)
-            for (const int code : {s.hotkey, s.mechanismKey, s.spellKey})
+            for (const int code : keys)
                 if (m && (s.fnKeys >> i & 1) && code == packHotkey(m, VK_F1 + i)) return hotkeyName(code);
         return {};
     }
@@ -758,17 +906,11 @@ private:
         }
         if (id >= kCheck && id < kCheck + static_cast<int>(std::size(kChecks)) && kChecks[id - kCheck].member == &Settings::aiLive) {
             if (!checked(id)) return;
-            const AiConfig c = loadAiConfig();
-            const std::wstring ai = aiProviders()[c.provider].name;
-            if (MessageBoxW(hwnd_, (T(L"Khi bật, câu bạn vừa gõ trong mọi ứng dụng sẽ được gửi tới ", L"The sentences you type in every app will be sent to ") + ai +
-                     T(L" mỗi khi bạn ngừng gõ. LTAKey bỏ qua ô mật khẩu và chế độ E, nhưng không biết nội dung nào khác là riêng tư.\n\nBật chứ?",
-                       L" whenever you pause. LTAKey skips password boxes and E mode, but cannot tell what else is private.\n\nTurn it on?")).c_str(),
-                            L"LTAKey", MB_ICONWARNING | MB_YESNO) != IDYES)
-                return setCheck(id, false);
-            if (c.key.empty()) aiSettings(-1);
+            if (!settings_.aiConsent && !askAiConsent(hwnd_, ai_.provider)) return setCheck(id, false);
+            settings_.aiConsent = 1;
+            if (ai_.key.empty() && !GetWindowTextLengthW(item(kAiKey))) SetFocus(item(kAiKey));
             return;
         }
-        if (id >= kFreeAi && id < kFreeAi + static_cast<int>(aiProviders().size())) return aiSettings(id - kFreeAi);
         if (id == kMechanism || id == kMechanism + 1) return showIme();
         switch (id) {
             case IDCANCEL: return close();
@@ -779,6 +921,8 @@ private:
                                   L"Choose at least one of Ctrl, Shift, Alt or Win for the function keys."));
                 if (const std::wstring clash = clashing(s); !clash.empty())
                     return warn(clash + T(L" đang được dùng cho hai việc. Hãy chọn phím khác.", L" is used twice. Choose another shortcut."));
+                AiConfig c;
+                if (!collectAi(c, false) || (aiEdited() && !saveAi(c))) return;
                 std::wstring error = actions_.save(s, checked(kAutostart));
                 if (!error.empty()) return warn(error);
                 saved_ = true;
@@ -797,7 +941,6 @@ private:
             case kOutlineE: pickColor(settings_.outlineE); return showLook();
             case kInstallIme: return setupIme(true);
             case kUninstallIme: return setupIme(false);
-            case kMacroTable:
             case kEditMacros: return actions_.editMacros();
             case kEditApps: return actions_.editApps();
             case kEditKeyMap: return actions_.editKeyMap();
@@ -811,7 +954,12 @@ private:
             case kConverter: return actions_.openConverter();
             case kConvertClipboard: return actions_.convertClipboard();
             case kGuide: return help();
-            case kAiSettings: return aiSettings(-1);
+            case kAiProvider:
+                if (code == CBN_SELCHANGE && selected(kAiProvider) != ai_.provider) changeProvider();
+                return;
+            case kAiGetKey: return openWebPage(aiProviders()[ai_.provider].keyPage);
+            case kAiTest: return testAi();
+            case kAiForget: return forgetKey();
             case kQuit: return actions_.quit();
         }
     }
@@ -819,8 +967,11 @@ private:
     Settings settings_, before_;
     bool autostart_, autostartBefore_, saved_ = false;
     SettingsActions actions_;
+    AiConfig ai_ = loadAiConfig(), testing_;   // testing_: đang thử, chưa lưu
+    std::vector<std::wstring> models_;
+    std::shared_ptr<AiJob> job_;
     std::vector<HWND> pages_[kPages];
-    HWND imeLabel_ = nullptr, aiLabel_ = nullptr, updateLabel_ = nullptr, bannerText_ = nullptr, iconBox_[2]{};
+    HWND imeLabel_ = nullptr, updateLabel_ = nullptr, bannerText_ = nullptr, iconBox_[2]{};
     int banner_ = 0;
     HICON trayIcons_[2]{};
     HWND outlineParts_[4]{};
@@ -836,8 +987,8 @@ SettingsWindow* SettingsWindow::current = nullptr;
 bool settingsWindowOpen() { return SettingsWindow::current != nullptr; }
 void refreshSettingsUpdate() { if (SettingsWindow::current) SettingsWindow::current->refreshUpdate(); }
 
-void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions) {
-    if (SettingsWindow::current) return SettingsWindow::current->front();
-    (new SettingsWindow(s, autostart, std::move(actions)))
+void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions, int page) {
+    if (SettingsWindow::current) return SettingsWindow::current->show(page);
+    (new SettingsWindow(s, autostart, std::move(actions), page))
         ->open(instance, T(L"LTAKey - Bảng điều khiển", L"LTAKey - Control panel"), 778, 412);
 }

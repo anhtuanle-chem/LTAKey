@@ -14,9 +14,12 @@ struct SettingsActions {
     std::function<std::wstring(HWND owner, bool install)> setupIme;   // trả về câu báo lỗi
     std::function<void()> checkUpdate, installUpdate;
     std::function<void(bool)> pauseKeys;   // tạm nhả các phím tắt để bấm được phím mới
+    std::function<void()> aiChanged;       // vừa lưu hãng, key hoặc model khác
 };
 
-void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions);
+constexpr int kAiPage = 2;
+void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions, int page = -1);   // -1: trang đầu, hoặc trang đang xem
+bool askAiConsent(HWND owner, int provider);   // hỏi trước khi bắt đầu gửi chữ đang gõ tới AI
 bool settingsWindowOpen();
 void refreshSettingsUpdate();   // vẽ lại theo updateState()
 const wchar_t* imeUpdatedText();

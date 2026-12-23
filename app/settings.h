@@ -18,6 +18,7 @@ struct Settings {
     int spellHint = 1;             // nhắc lỗi chính tả thường gặp khi gõ
     int aiLive = 0;                // gửi câu vừa gõ cho AI soát lỗi mỗi khi ngừng gõ
     int aiStatus = 1;              // hiện ô nhỏ cho biết AI đang soát, không thấy lỗi hay gặp trục trặc
+    int aiConsent = 0;             // người dùng đã đồng ý gửi chữ đang gõ tới AI
     int usLayoutOnly = 0;          // tắt khi bàn phím Windows không phải US
     int suggestFix1 = 1, suggestFix2 = 0;
     int macrosEnabled = 1, macrosWhenOff = 1, macroClipboard = 0;
@@ -26,6 +27,7 @@ struct Settings {
     int mechanismKey = 0;          // chuyển Hook/IME
     int restoreKey = 0;            // trả từ về phím gốc, một phím bấm riêng
     int spellKey = 0x347;          // soát chữ đang bôi đen: Ctrl+Alt+G
+    int aiKey = 0x341;             // bật/tắt AI soát khi đang gõ: Ctrl+Alt+A
     int fnModifiers = 7;           // bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win
     int fnKeys = 0xFFF;            // bit i: phím F(i+1)
     int f4Charset = 3;

@@ -23,12 +23,16 @@ struct AiReply {
     std::vector<AiFix> fixes;
     std::u16string detail;   // câu báo lỗi của máy chủ
     int tokens = 0;          // tổng số token đã dùng
+    int waitSeconds = 0;     // máy chủ bảo đợi bao lâu khi hết lượt, 0: không nói
+    bool daily = false;      // hết lượt của cả ngày
 };
 
 struct FoundFix { size_t pos, fix; };   // fix: chỉ số trong danh sách
 
+// typing: người dùng còn đang gõ nên cần trả lời nhanh, câu hỏi và câu trả lời đều rút gọn, không có lý do
+// grammar: tìm cả lỗi ngữ pháp
 std::string aiRequest(AiApi api, const std::u16string& text, const std::string& model, bool modernTone, bool english,
-                      bool typing = false, bool lowEffort = false);   // typing: người dùng còn đang gõ, cần trả lời nhanh
+                      bool typing = false, bool lowEffort = false, bool grammar = false);
 bool aiUsesFallback(const std::string& model);   // cần thêm header anthropic-beta
 AiReply readAiReply(AiApi api, int httpStatus, const std::string& body);
 // Máy chủ không nhận yêu cầu (không có model đó, không hiểu mẫu trả lời...) mà không phải vì key: nên hỏi lại bằng ChatPlain

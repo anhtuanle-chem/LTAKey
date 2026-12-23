@@ -19,6 +19,7 @@ public:
     SpellWindow(const vk::Speller& s, SpellActions a) : speller_(s), actions_(std::move(a)) { current = this; }
     ~SpellWindow() override { current = nullptr; }
     static SpellWindow* current;
+    void refreshIntro() { showIntro(); }
 
     // Đoạn vừa bôi đen ở cửa sổ khác: soát ngay bằng từ điển, rồi bằng AI nếu đã có key
     void take(const std::wstring& s, HWND from) {
@@ -53,7 +54,7 @@ private:
               L"Đừng gửi mật khẩu hay nội dung cần giữ kín.",
               L"Sends the text to the AI you chose, which also finds words that are wrong in context. Needs an API key. "
               L"Do not send passwords or confidential text."));
-        tip(button(T(L"Cài đặt AI...", L"AI settings..."), kAiSettings, 402, 226, 98),
+        tip(button(T(L"Trợ lý AI...", L"AI setup..."), kAiSettings, 402, 226, 98),
             T(L"Chọn Gemini, ChatGPT, Claude hoặc AI khác, nhập API key và chọn model.", L"Choose Gemini, ChatGPT, Claude or another AI, enter its API key and pick a model."));
         button(T(L"Hướng dẫn", L"Guide"), kGuide, 508, 226, 116);
         add(L"STATIC", L"", SS_NOPREFIX | SS_ENDELLIPSIS, kStatus, 16, 263, 608, 20);
@@ -165,9 +166,7 @@ private:
                                         L"\"Check with AI\" is the most accurate because it understands the sentence. \"Check\" runs on your computer: fast, but it "
                                         L"misses more. With AI, the text in this box is sent to ") + ai + L".").c_str());
     }
-    static void aiSettings() {
-        showAiSettings([] { if (current) current->showIntro(); });
-    }
+    void aiSettings() { actions_.aiSettings(); }
     void finishWaiting() {
         job_.reset();
         SetWindowTextW(item(kAi), T(L"Kiểm tra bằng AI", L"Check with AI"));
@@ -328,6 +327,8 @@ private:
 SpellWindow* SpellWindow::current = nullptr;
 
 }  // namespace
+
+void refreshSpellWindow() { if (SpellWindow::current) SpellWindow::current->refreshIntro(); }
 
 void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, SpellActions actions, const std::wstring& text, HWND from) {
     if (SpellWindow::current) SpellWindow::current->front();

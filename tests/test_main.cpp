@@ -127,6 +127,13 @@ void testAiSpelling() {
                v["response_format"]["json_schema"]["schema"]["properties"]["mistakes"]["type"].text == "array" && v["max_tokens"].type == json::Value::Null, "yeu cau kieu openai");
     expect(json::parse(aiRequest(AiApi::ChatJson, text, "m", false, false), v) && v["response_format"]["type"].text == "json_object", "yeu cau json");
     expect(json::parse(aiRequest(AiApi::ChatPlain, text, "m", false, false), v) && v["response_format"].type == json::Value::Null, "yeu cau khong mau");
+    const std::string fast = aiRequest(AiApi::ChatSchema, text, "m", false, false, true);
+    expect(json::parse(fast, v) && fast.find("reason") == std::string::npos && fast.size() * 3 < aiRequest(AiApi::ChatSchema, text, "m", false, false).size() * 4, "cau hoi gon khi dang go");
+    expect(aiRequest(AiApi::ChatSchema, text, "m", false, false, true, false, true).find("grammar") != std::string::npos && fast.find("grammar") == std::string::npos, "soat ngu phap");
+    LiveCheck half;
+    expect(half.passage(u"hôm nay trời đẹp quá ch", false) == u"hôm nay trời đẹp quá", "bo chu dang do");
+    const AiReply rest = readAiReply(AiApi::ChatSchema, 429, R"({"error":{"message":"q","details":[{"quotaId":"XPerDayY"},{"retryDelay":"17.5s"}]}})");
+    expect(rest.status == AiStatus::TooMany && rest.daily && rest.waitSeconds == 17, "thoi gian phai nghi");
     auto chat = [](const std::string& stop, const std::string& inner) {
         return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" + json::quote(inner) + ",\"refusal\":null},\"finish_reason\":\"" + stop +
                "\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":1,\"total_tokens\":10}}";

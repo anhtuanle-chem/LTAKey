@@ -19,8 +19,9 @@ struct Hint {
 
 class LiveCheck {
 public:
-    // Người dùng vừa ngừng gõ. Trả về đoạn nên gửi, rỗng nếu chưa đáng gửi: quá ngắn, không phải tiếng Việt, chưa có gì mới.
-    std::u16string passage(const std::u16string& recent);
+    // Trả về đoạn nên gửi, rỗng nếu chưa đáng gửi: quá ngắn, không phải tiếng Việt, chưa có gì mới.
+    // paused: đã ngừng tay. Còn đang gõ thì bỏ chữ cuối nếu nó đang dở.
+    std::u16string passage(const std::u16string& recent, bool paused = true);
     void answered(const std::u16string& recent, const std::vector<AiFix>& fixes);   // cho đoạn passage() trả về gần nhất
     Hint next(const std::u16string& recent);   // gợi ý kế tiếp còn đúng chỗ, rỗng nếu hết
     void ignore(const Hint& h);                // đừng gợi ý lại lỗi này

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(LTAKey VERSION 1.6.0 LANGUAGES CXX)
+project(LTAKey VERSION 1.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,7 +54,7 @@ if(WIN32)
   add_executable(LTAKey WIN32 app/main.cpp app/settings.cpp app/settings_window.cpp
                  app/app_rules.cpp app/theme.cpp app/ui.cpp app/hotkey.cpp app/macro_window.cpp app/output.cpp app/tray.cpp app/tray_menu.cpp app/convert_window.cpp app/ime_control.cpp
                  app/apps_window.cpp app/spell_window.cpp app/update_check.cpp app/http.cpp
-                 app/ai_check.cpp app/ai_window.cpp app/guide_window.cpp app/caret.cpp
+                 app/ai_check.cpp app/guide_window.cpp app/caret.cpp
                  app/LTAKey.manifest app/LTAKey.rc)
   set_source_files_properties(app/settings_window.cpp app/main.cpp app/update_check.cpp PROPERTIES
     COMPILE_DEFINITIONS "LTAKEY_VERSION=\"${PROJECT_VERSION}\"")

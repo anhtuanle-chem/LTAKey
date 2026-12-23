@@ -34,7 +34,7 @@ const std::vector<AiProvider>& aiProviders() {
         {L"openrouter", L"OpenRouter", L"openrouter.ai", L"/api/v1", L"https://openrouter.ai/settings/keys", A::ChatSchema, true, L"Nhiều model miễn phí, khoảng 50 lần mỗi ngày.", L"Many free models, about 50 requests a day.",
          L"Có nhiều model miễn phí, khoảng 50 lần mỗi ngày. Văn bản đi qua OpenRouter rồi tới hãng chạy model đó.",
          L"Has many free models, about 50 requests a day. Text goes through OpenRouter to whoever runs the model.",
-         {L"openrouter/free", L"google/gemma-4-31b-it:free"}},
+         {L"openrouter/free", L"google/gemma-4-31b-it:free"}, nullptr, false, 4},
         {L"deepseek", L"DeepSeek", L"api.deepseek.com", L"", L"https://platform.deepseek.com/api_keys", A::ChatJson, false, nullptr, nullptr,
          L"Không có gói miễn phí, phí tính theo lượng chữ.", L"No free tier. Billed by usage.",
          {L"deepseek-flash", L"deepseek-v4-pro"}},
@@ -156,9 +156,9 @@ void work(const Request& r) {
         const ULONGLONG began = GetTickCount64();
         if (claude && vk::aiUsesFallback(narrow(r.config.model))) headers += L"anthropic-beta: server-side-fallback-2026-07-01\r\n";
         const std::wstring path = base + (claude ? L"/messages" : L"/chat/completions");
-        HttpReply http = https(L"POST", p.host, path, headers, plainFirst ? r.plainBody : r.body, false, r.typing ? 30 : 300);
+        HttpReply http = https(L"POST", p.host, path, headers, plainFirst ? r.plainBody : r.body, false, r.typing ? 15 : 300);
         if (!plainFirst && !r.plainBody.empty() && vk::aiFormatRejected(static_cast<int>(http.status), http.body)) {
-            http = https(L"POST", p.host, path, headers, r.plainBody, false, r.typing ? 30 : 300);
+            http = https(L"POST", p.host, path, headers, r.plainBody, false, r.typing ? 15 : 300);
             if (r.typing && http.status == 200) refused = r.config.provider;
         }
         r.job->ms = static_cast<int>(GetTickCount64() - began);
@@ -226,6 +226,7 @@ AiConfig loadAiConfig(int provider) {
         c.model = readIni(kSection, L"Model");
     }
     if (!modelName(c.model)) c.model = p.models[0];
+    c.grammar = readIni(kSection, L"Grammar") == L"1";
     c.key = unprotect(key);
     if (!aiKeyLooksValid(c.key)) c.key.clear();
     return c;
@@ -246,6 +247,7 @@ bool saveAiConfig(const AiConfig& c) {
         WritePrivateProfileStringW(kSection, L"Model", nullptr, file.c_str());
     }
     return WritePrivateProfileStringW(kSection, L"Provider", p.id, file.c_str()) &&
+           WritePrivateProfileStringW(kSection, L"Grammar", c.grammar ? L"1" : L"0", file.c_str()) &&
            WritePrivateProfileStringW(p.id, L"Model", c.model.c_str(), file.c_str()) &&
            WritePrivateProfileStringW(p.id, L"Key", secret.empty() ? nullptr : secret.c_str(), file.c_str());
 }
@@ -255,8 +257,10 @@ std::shared_ptr<AiJob> ask(HWND window, UINT message, const AiConfig& c, const s
     const bool english = *T(L"v", L"e") == L'e';
     const AiProvider& p = aiProviders()[c.provider];
     const std::string chosen = narrow(c.model), model = typing && p.quick ? narrow(p.quick) : chosen;
-    return start(window, message, c, vk::aiRequest(p.api, text, model, modernTone, english, typing, typing && p.effort),
-                 p.api == vk::AiApi::Claude ? std::string() : vk::aiRequest(vk::AiApi::ChatPlain, text, chosen, modernTone, english, typing), typing, test);
+    // Gemini nghĩ khá lâu ở mức mặc định. Model nhanh thì vốn đã nghĩ ít, không cần nhắc
+    const bool lowEffort = typing ? p.effort : p.quick != nullptr;
+    return start(window, message, c, vk::aiRequest(p.api, text, model, modernTone, english, typing, lowEffort, c.grammar),
+                 p.api == vk::AiApi::Claude ? std::string() : vk::aiRequest(vk::AiApi::ChatPlain, text, chosen, modernTone, english, typing, false, c.grammar), typing, test);
 }
 }  // namespace
 
@@ -278,8 +282,8 @@ std::wstring aiErrorShort(const vk::AiReply& r, int provider) {
         case S::NoMoney: text = T(L"báo hết tiền hoặc hết hạn mức", L"is out of credit or quota"); break;
         case S::NotAllowed: text = T(L"không cho key này dùng model đã chọn", L"does not allow this model for your key"); break;
         case S::NoModel: text = T(L"không có model đã chọn", L"does not have the chosen model"); break;
-        case S::TooMany: text = T(L"báo hết lượt, nghỉ 1 phút", L"is out of requests, pausing 1 minute"); break;
-        case S::Busy: text = T(L"đang bận, nghỉ 1 phút", L"is busy, pausing 1 minute"); break;
+        case S::TooMany: text = r.daily ? T(L"báo hết lượt của hôm nay", L"is out of requests for today") : T(L"báo hết lượt, đang nghỉ một lúc", L"is out of requests, pausing for a while"); break;
+        case S::Busy: text = T(L"đang bận, đang nghỉ một lúc", L"is busy, pausing for a while"); break;
         case S::Refused: text = T(L"từ chối soát câu này", L"declined this sentence"); break;
         case S::Unreadable: text = T(L"trả lời không đọc được", L"gave an unreadable answer"); break;
         default: break;
@@ -293,10 +297,10 @@ std::wstring aiErrorText(const vk::AiReply& r, int provider) {
     switch (r.status) {
         case S::Ok: return {};
         case S::NoConnection: text = T(L"không nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.", L"could not connect. Check your connection and try again."); break;
-        case S::BadKey: text = T(L"API key không đúng hoặc đã bị xoá. Hãy nhập lại trong Cài đặt AI.", L"the API key is wrong or was deleted. Enter it again in AI settings."); break;
+        case S::BadKey: text = T(L"API key không đúng hoặc đã bị xoá. Hãy nhập lại trong mục Trợ lý AI.", L"the API key is wrong or was deleted. Enter it again on the AI page."); break;
         case S::NoMoney: text = T(L"tài khoản đã hết tiền hoặc hết hạn mức. Hãy xem phần thanh toán trên trang của hãng.", L"your account is out of credit or quota. See billing on the provider's site."); break;
         case S::NotAllowed: text = T(L"API key này không có quyền dùng model đã chọn.", L"this API key may not use the chosen model."); break;
-        case S::NoModel: text = T(L"không có model này. Bấm \"Thử key\" trong Cài đặt AI để lấy danh sách model mới rồi chọn lại.", L"this model is not available. Click \"Test key\" in AI settings to get the current list, then choose again."); break;
+        case S::NoModel: text = T(L"không có model này. Bấm \"Kiểm tra kết nối\" trong mục Trợ lý AI để lấy danh sách model mới rồi chọn lại.", L"this model is not available. Click \"Test connection\" on the AI page to get the current list, then choose again."); break;
         case S::TooLong: text = T(L"văn bản quá dài cho một lần. Hãy chia nhỏ rồi thử lại.", L"the text is too long for one check. Split it and try again."); break;
         case S::TooMany: text = T(L"đã gửi quá nhiều lần hoặc hết lượt miễn phí. Hãy đợi một lúc rồi thử lại, hoặc chọn hãng khác.", L"too many requests, or the free quota is used up. Wait and try again, or choose another provider."); break;
         case S::Busy: text = T(L"máy chủ đang bận. Hãy thử lại sau.", L"the servers are busy. Try again later."); break;

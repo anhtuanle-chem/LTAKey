@@ -9,9 +9,9 @@ XEM HƯỚNG DẪN
 - Để chuột trên một mục trong Cài đặt để xem giải thích. Bấm nút Hướng dẫn hoặc F1 để đọc kỹ hơn.
 
 KIỂM TRA CHÍNH TẢ BẰNG AI (tuỳ chọn)
-- Cài đặt > Công cụ, AI: chọn hãng rồi nhập API key. Google Gemini, Groq và OpenRouter có gói miễn phí.
+- Cài đặt > Trợ lý AI: chọn dịch vụ, nhập API key rồi bấm "Kiểm tra kết nối". Google Gemini, Groq và OpenRouter có gói miễn phí.
   ChatGPT, Claude, DeepSeek và Grok tính phí theo lượng dùng.
-- Bôi đen chữ ở bất kỳ ứng dụng nào rồi bấm Ctrl+Alt+G để soát. Phím này đổi được ở mục Công cụ, AI.
+- Bôi đen chữ ở bất kỳ ứng dụng nào rồi bấm Ctrl+Alt+G để soát. Ctrl+Alt+A bật/tắt AI soát khi đang gõ. Hai phím này đổi được ở mục Trợ lý AI.
 - Văn bản chỉ được gửi đi khi bạn bấm "Kiểm tra bằng AI", soát chữ đang chọn khi đã nhập key, hoặc khi bạn bật "AI soát lỗi khi đang gõ" (mặc định tắt).
 
 HAI CƠ CHẾ GÕ

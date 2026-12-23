@@ -23,7 +23,7 @@ bool sentenceEnd(char16_t c) { return c == u'.' || c == u'!' || c == u'?'; }
 
 }  // namespace
 
-std::u16string LiveCheck::passage(const std::u16string& recent) {
+std::u16string LiveCheck::passage(const std::u16string& recent, bool paused) {
     // Câu đang gõ và câu trước đó, để AI có ngữ cảnh
     size_t start = recent.size() > kLongest ? recent.size() - kLongest : 0;
     if (start) {
@@ -37,6 +37,8 @@ std::u16string LiveCheck::passage(const std::u16string& recent) {
             break;
         }
     std::u16string text = recent.substr(start);
+    if (!paused)
+        while (!text.empty() && wordChar(text.back())) text.pop_back();
     while (!text.empty() && text.back() == u' ') text.pop_back();
     const bool accents = std::any_of(text.begin(), text.end(), [](char16_t c) { return c >= 0x80 && isVietnameseLetter(c); });
     if (!accents || countWords(text) < kFewestWords || text == sent_) return {};

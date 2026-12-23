@@ -21,6 +21,7 @@ struct AiProvider {
     std::vector<const wchar_t*> models;   // model đầu là mặc định. Thử key xong sẽ có danh sách đầy đủ
     const wchar_t* quick = nullptr;   // model nhanh nhất, dùng khi soát lúc đang gõ. nullptr: dùng model đã chọn
     bool effort = false;              // hiểu reasoning_effort, để model nghĩ ít hơn khi soát lúc đang gõ
+    int pace = 14;                    // số lần tối đa mỗi phút khi soát lúc đang gõ. Dưới 8: chỉ gửi khi ngừng tay
 };
 const std::vector<AiProvider>& aiProviders();
 
@@ -28,6 +29,7 @@ struct AiConfig {
     int provider = 0;     // chỉ số trong aiProviders()
     std::wstring key;     // lưu trong ai.ini, đã mã hoá theo tài khoản Windows
     std::wstring model;
+    bool grammar = false; // tìm cả lỗi ngữ pháp, chung cho mọi hãng
 };
 constexpr size_t kAiTextLimit = 20000;   // số chữ cái tối đa một lần gửi
 
@@ -49,6 +51,3 @@ std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig
 std::shared_ptr<AiJob> startAiKeyTest(HWND window, UINT message, const AiConfig& c);   // lấy danh sách model rồi soát thử một câu mẫu
 std::wstring aiErrorText(const vk::AiReply& reply, int provider);
 std::wstring aiErrorShort(const vk::AiReply& reply, int provider);   // vài chữ, cho ô trạng thái
-
-// Cửa sổ chọn hãng, nhập API key và chọn model, xem ai_window.cpp. provider: hãng chọn sẵn, -1 là hãng đang dùng
-void showAiSettings(std::function<void()> saved = {}, int provider = -1);
