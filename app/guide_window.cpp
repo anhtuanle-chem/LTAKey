@@ -231,13 +231,16 @@ LR"(LTAKey có ba mức kiểm tra.
 1. TRONG LÚC GÕ
 - Kiểm tra chính tả: chỉ bỏ dấu khi các chữ ghép được thành âm tiếng Việt.
 - Trả lại phím gốc khi từ sai: từ không phải tiếng Việt thì trả lại đúng phím đã bấm.
-- Nhắc lỗi chính tả khi gõ: hiện ô nhỏ gợi ý chữ đúng. Bấm Ctrl+dấu cách, hoặc bấm vào ô, để sửa. Gõ tiếp là bỏ qua. Ở cơ chế IME thì chỉ nhắc, không sửa thay được.
+- Nhắc lỗi chính tả khi gõ: hiện ô nhỏ ngay dưới chữ đang gõ (ứng dụng không cho biết chỗ con trỏ thì ô nằm ở góc màn hình). Bấm Ctrl+dấu cách, hoặc bấm vào ô, để sửa. Gõ tiếp là bỏ qua. Ở cơ chế IME thì chỉ nhắc, không sửa thay được.
 
 2. KIỂM TRA MỘT ĐOẠN VĂN, TRÊN MÁY
 Mở Công cụ, AI > Soát văn bản, dán văn bản rồi bấm "Kiểm tra". Phần này dùng từ điển có sẵn, không cần mạng. Nó bắt tốt lỗi hỏi/ngã và gõ nhầm phím, nhưng không hiểu nghĩa của câu nên còn bỏ sót.
 
 3. KIỂM TRA BẰNG AI (nên dùng)
 Chính xác nhất, vì AI hiểu nghĩa của câu. Xem mục "AI".
+
+SOÁT CHỮ ĐANG CHỌN
+Bôi đen một đoạn ở bất kỳ ứng dụng nào rồi bấm Ctrl+Alt+G (đổi phím ở Công cụ, AI). LTAKey soát ngay bằng từ điển. Nếu bạn đã nhập API key thì đoạn đó cũng được gửi tới AI. Sửa xong, bấm "Thay chỗ cũ" để dán đè lên đoạn đang chọn.
 
 SỬA LỖI
 - Bấm một dòng để xem chỗ sai trong văn bản.
@@ -259,13 +262,16 @@ LR"(LTAKey checks spelling at three levels.
 1. WHILE YOU TYPE
 - Spell check: adds marks only when the letters can form a Vietnamese syllable.
 - Restore keys for invalid words: puts back what you typed if the word is not Vietnamese.
-- Warn about misspellings: shows a hint with the right word. Press Ctrl+Space or click it to fix the word, or keep typing to ignore it. With the IME mechanism it only warns.
+- Warn about misspellings: shows a hint with the right word just below what you are typing (or in the screen corner if the app does not say where the cursor is). Press Ctrl+Space or click it to fix the word, or keep typing to ignore it. With the IME mechanism it only warns.
 
 2. A WHOLE TEXT, ON YOUR COMPUTER
 Open Tools, AI > Check a text, paste the text and click "Check". This uses the built-in dictionary and works offline. It is good at mixed-up tones and typing slips, but does not understand the sentence and misses some mistakes.
 
 3. WITH AI (recommended)
 The most accurate, because the AI understands the sentence. See "AI".
+
+CHECKING SELECTED TEXT
+Select text in any app and press Ctrl+Alt+G (change the shortcut in Tools, AI). LTAKey checks it with the dictionary at once. If you entered an API key, the text is also sent to the AI. When done, click "Replace" to paste over the selection.
 
 FIXING
 - Click a row to see the place in the text.
@@ -298,16 +304,16 @@ Gói ChatGPT Plus hay Claude Pro không gồm API, API được tính tiền ri�
 CHUẨN BỊ (LÀM MỘT LẦN)
 1. Mở Công cụ, AI rồi bấm "Thiết lập" ở hãng muốn dùng.
 2. Bấm nút lấy key, đăng nhập trang của hãng và tạo một API key.
-3. Dán key vào ô, bấm "Thử key" rồi "Lưu". Mỗi hãng giữ key riêng, đổi qua lại không phải nhập lại.
+3. Dán key vào ô, bấm "Thử key" rồi "Lưu". Thử key nhờ AI sửa một câu mẫu, nên báo "Dùng được" nghĩa là cả key và model đều chạy. Mỗi hãng giữ key riêng, đổi qua lại không phải nhập lại.
 
 SOÁT MỘT ĐOẠN VĂN
 Mở Công cụ, AI > Soát văn bản, dán văn bản rồi bấm "Kiểm tra bằng AI". Mỗi lần gửi được khoảng 20.000 ký tự. AI có thể sai hoặc bỏ sót, nên hãy đọc lại từng gợi ý.
 
 SOÁT NGAY KHI ĐANG GÕ
-Bật "AI soát lỗi khi đang gõ" (mặc định tắt). Khi bạn ngừng gõ hơn một giây, câu vừa gõ được gửi tới AI. Có lỗi thì hiện ô gợi ý: bấm Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua. Mỗi lần gửi tính vào lượt dùng của key, nên gói miễn phí ít lượt như OpenRouter sẽ hết nhanh.
+Bật "AI soát lỗi khi đang gõ" (mặc định tắt). Khi bạn gõ xong một câu hoặc ngừng gõ hơn một giây, câu vừa gõ được gửi tới AI. Có lỗi thì hiện ô gợi ý: bấm Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua. Nếu bạn đã gửi tin trước khi AI trả lời thì ô chỉ cho biết lỗi, không sửa được nữa. Ô nhỏ ở góc màn hình cho biết AI đang soát, không thấy lỗi, hay vì sao không soát được. Với Gemini, phần này luôn dùng model gemini-3.5-flash-lite vì trả lời nhanh nhất. Mỗi lần gửi tính vào lượt dùng của key, nên gói miễn phí ít lượt như OpenRouter sẽ hết nhanh.
 
 RIÊNG TƯ
-- Soát một đoạn văn: chỉ văn bản trong ô được gửi, và chỉ khi bạn bấm nút.
+- Soát một đoạn văn: chỉ văn bản trong ô được gửi, khi bạn bấm nút hoặc bấm phím soát chữ đang chọn.
 - Soát khi đang gõ: câu vừa gõ trong mọi ứng dụng được gửi đi. LTAKey bỏ qua ô mật khẩu, chế độ E và đoạn không có chữ tiếng Việt. Hãy tắt khi viết nội dung cần giữ kín, hoặc đặt "Luôn tắt" cho ứng dụng đó.
 - Văn bản được xử lý theo chính sách của hãng bạn chọn. Ở gói miễn phí, Google có thể dùng nó để cải thiện sản phẩm. Đừng gửi mật khẩu hay tài liệu mật.
 - Key được mã hoá theo tài khoản Windows của bạn. Ai dùng được tài khoản đó thì vẫn dùng được key.
@@ -331,16 +337,16 @@ ChatGPT Plus and Claude Pro do not include the API, which is billed separately.
 SET UP ONCE
 1. Open Tools, AI and click "Set up" next to the one you want.
 2. Click the get-key button, sign in on the provider's site and create an API key.
-3. Paste the key, click "Test key", then "Save". Each provider keeps its own key, so you can switch freely.
+3. Paste the key, click "Test key", then "Save". The test asks the AI to fix a sample sentence, so "It works" means both the key and the model work. Each provider keeps its own key, so you can switch freely.
 
 CHECK A TEXT
 Open Tools, AI > Check a text, paste the text and click "Check with AI". About 20,000 characters can be sent at a time. The AI can be wrong or miss mistakes, so review each suggestion.
 
 CHECK AS YOU TYPE
-Turn on "AI checks as you type" (off by default). When you pause for over a second, the sentence you just typed goes to the AI. If it finds a mistake, a hint appears: press Ctrl+Space or click it to fix the word, or keep typing to ignore it. Each check counts toward your key's usage, so small free quotas such as OpenRouter's run out quickly.
+Turn on "AI checks as you type" (off by default). When you finish a sentence or pause for over a second, the sentence you just typed goes to the AI. If it finds a mistake, a hint appears: press Ctrl+Space or click it to fix the word, or keep typing to ignore it. If you already sent the message, the box only tells you about the mistake. A small box in the screen corner says whether the AI is checking, found nothing, or why it could not check. With Gemini this always uses gemini-3.5-flash-lite, the fastest model. Each check counts toward your key's usage, so small free quotas such as OpenRouter's run out quickly.
 
 PRIVACY
-- Checking a text: only the text in the box is sent, and only when you click the button.
+- Checking a text: only the text in the box is sent, when you click the button or use the shortcut for selected text.
 - Checking as you type: the sentence you just typed in any app is sent. LTAKey skips password boxes, E mode and passages without Vietnamese. Turn it off for confidential writing, or set that app to "Always off".
 - The provider you chose handles the text under its own policy. On the free tier, Google may use it to improve its products. Do not send passwords or confidential documents.
 - The key is encrypted for your Windows account. Anyone who can use that account can use the key.
@@ -491,8 +497,8 @@ KHI NÀO LTAKEY NỐI MẠNG
 Chỉ trong các trường hợp sau:
 1. Kiểm tra bản mới: mỗi lần mở và vài giờ một lần, LTAKey hỏi GitHub số phiên bản mới nhất, không gửi thông tin nào về bạn. Tắt được trong mục Thông tin.
 2. Bạn bấm "Cập nhật ngay": tải bộ cài từ GitHub.
-3. Bạn bấm "Kiểm tra bằng AI", hoặc đã bật "AI soát lỗi khi đang gõ" (mặc định tắt). Văn bản được gửi tới hãng AI bạn chọn.
-4. Bạn bấm "Thử key" trong cửa sổ Trợ lý AI. Chỉ key được gửi tới hãng đó.
+3. Bạn bấm "Kiểm tra bằng AI", soát chữ đang chọn khi đã nhập key, hoặc đã bật "AI soát lỗi khi đang gõ" (mặc định tắt). Văn bản được gửi tới hãng AI bạn chọn.
+4. Bạn bấm "Thử key" trong cửa sổ Trợ lý AI. Key và một câu mẫu có sẵn được gửi tới hãng đó.
 
 CẬP NHẬT
 Khi có bản mới, nút "Cập nhật ngay" hiện ở góc dưới bên trái cửa sổ chính. Bấm vào thì LTAKey tải bộ cài, kiểm tra chữ ký, cài đè rồi tự mở lại. Cài đặt và bảng gõ tắt vẫn giữ nguyên. LTAKey không cài gì khi bạn chưa bấm.
@@ -509,8 +515,8 @@ WHEN LTAKEY USES THE NETWORK
 Only when:
 1. Checking for updates: each time it opens and every few hours, LTAKey asks GitHub for the latest version number and sends nothing about you. You can turn this off on the About page.
 2. You click "Update now": it downloads the installer from GitHub.
-3. You click "Check with AI", or have turned on "AI checks as you type" (off by default). The text goes to the AI provider you chose.
-4. You click "Test key" in the AI assistant window. Only the key is sent to that provider.
+3. You click "Check with AI", check selected text with a key entered, or have turned on "AI checks as you type" (off by default). The text goes to the AI provider you chose.
+4. You click "Test key" in the AI assistant window. The key and a built-in sample sentence are sent to that provider.
 
 UPDATES
 When there is a new version, an "Update now" button appears at the lower left of the main window. Click it and LTAKey downloads the installer, checks its signature, installs over the old version and reopens. Your settings and macros are kept. Nothing is installed until you click.

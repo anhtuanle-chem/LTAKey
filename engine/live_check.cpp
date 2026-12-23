@@ -54,7 +54,7 @@ void LiveCheck::answered(const std::u16string& recent, const std::vector<AiFix>&
         const Hint h{start_ + f.pos, fixes[f.fix].wrong, fixes[f.fix].right};
         // Câu trả lời của AI là chữ lạ: chỉ nhận một cụm ngắn, không có xuống dòng
         const bool sane = h.right.size() <= h.wrong.size() + 20 && std::none_of(h.right.begin(), h.right.end(), [](char16_t c) { return c < u' '; });
-        if (sane && std::find(ignored_.begin(), ignored_.end(), h.wrong) == ignored_.end()) waiting_.push_back(h);
+        if (sane && !ignores(h.wrong)) waiting_.push_back(h);
     }
 }
 
@@ -68,10 +68,12 @@ Hint LiveCheck::next(const std::u16string& recent) {
 }
 
 void LiveCheck::ignore(const Hint& h) {
-    if (h.wrong.empty() || std::find(ignored_.begin(), ignored_.end(), h.wrong) != ignored_.end()) return;
+    if (h.wrong.empty() || ignores(h.wrong)) return;
     ignored_.push_back(h.wrong);
     if (ignored_.size() > 50) ignored_.pop_front();
 }
+
+bool LiveCheck::ignores(const std::u16string& wrong) const { return std::find(ignored_.begin(), ignored_.end(), wrong) != ignored_.end(); }
 
 void LiveCheck::reset() {
     sent_.clear();

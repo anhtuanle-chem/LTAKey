@@ -29,9 +29,13 @@ public:
     bool accepts(const std::u16string& phrase) const;
     bool modernTone = false;        // cách đặt dấu của phần gợi ý
     // Lỗi thường gặp nằm ngay cuối đoạn chữ (dùng khi đang gõ); false nếu không có
-    bool checkTail(const std::u16string& text, std::u16string& wrong, std::u16string& right) const;
+    bool checkTail(const std::u16string& text, std::u16string& wrong, std::u16string& right, size_t* pos = nullptr) const;
+    // Từ cuối là các phím gốc, vì ghép dấu thì sai cấu tạo ("dugj" là "dụng" thiếu n). typed: Composer::undone().
+    // Trả về chữ đúng khi khá chắc, rỗng nếu có thể là tiếng Anh.
+    std::u16string meant(const std::u16string& text, const std::u16string& typed) const;
 
 private:
+    bool lastWord(const std::u16string& tail, std::u16string& wrong, std::u16string& right) const;
     const std::u16string* find(const std::u16string& phrase) const;
     // Từ gần giống nhất với cụm hai chữ này, rỗng nếu cụm đó ổn hoặc không có gì gần
     std::u16string nearWord(const std::u16string& a, const std::u16string& b) const;

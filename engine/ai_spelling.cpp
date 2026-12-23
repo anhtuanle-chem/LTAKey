@@ -67,7 +67,7 @@ bool aiUsesFallback(const std::string& model) {
     return startsWith(model, "claude-opus-5") || startsWith(model, "claude-sonnet-5-5") || startsWith(model, "claude-sonnet-5-6");
 }
 
-std::string aiRequest(AiApi api, const std::u16string& text, const std::string& model, bool modernTone, bool english, bool typing) {
+std::string aiRequest(AiApi api, const std::u16string& text, const std::string& model, bool modernTone, bool english, bool typing, bool lowEffort) {
     std::u16string plain;
     for (const char16_t c : text)
         if (c != u'\r') plain += c;
@@ -87,7 +87,7 @@ std::string aiRequest(AiApi api, const std::u16string& text, const std::string& 
         "- right: what to write instead, keeping the letter case.\n"
         "- reason: a short explanation in " + (english ? "English" : "Vietnamese") + ", at most 12 words.\n"
         "Return an empty list when there are no mistakes.";
-    if (typing) system += "\nThe writer is still typing: the last sentence may be unfinished and the last word may be incomplete. Do not report that.";
+    if (typing) system += "\nThe writer is still typing: the last sentence may be unfinished and the last word may be incomplete. Do not report that. Leave every reason empty.";
     const char* schema =
         R"({"type":"object","properties":{"mistakes":{"type":"array","items":{"type":"object","properties":{)"
         R"("before":{"type":"string"},"wrong":{"type":"string"},"right":{"type":"string"},"reason":{"type":"string"}},)"
@@ -100,6 +100,7 @@ std::string aiRequest(AiApi api, const std::u16string& text, const std::string& 
                            "},{\"role\":\"user\",\"content\":" + material + "}]";
         if (api == AiApi::ChatSchema)
             body += std::string(",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"mistakes\",\"strict\":true,\"schema\":") + schema + "}}";
+        if (lowEffort) body += ",\"reasoning_effort\":\"low\"";
         if (api == AiApi::ChatJson) body += ",\"response_format\":{\"type\":\"json_object\"}";
         return body + "}";
     }
@@ -111,9 +112,7 @@ std::string aiRequest(AiApi api, const std::u16string& text, const std::string& 
 }
 
 bool aiFormatRejected(int http, const std::string& body) {
-    if (http != 400 && http != 404 && http != 422) return false;
-    return mentions(body, "response_format") || mentions(body, "json_schema") || mentions(body, "json_object") ||
-           mentions(body, "structured output") || mentions(body, "json mode");
+    return (http == 400 || http == 404 || http == 422) && !mentions(body, "api key") && !mentions(body, "api_key");
 }
 
 std::vector<std::string> readAiModels(const std::string& body) {

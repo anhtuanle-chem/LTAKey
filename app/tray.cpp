@@ -71,7 +71,7 @@ void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF letter, COLORRE
     showTextPopup(instance, vietnamese ? L"V" : L"E", back, position, nullptr, 0, letter);
 }
 
-void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position, HWND owner, UINT command, COLORREF ink) {
+void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position, HWND owner, UINT command, COLORREF ink, const RECT* caret) {
     if (!g_popup) {
         WNDCLASSW wc{};
         wc.lpfnWndProc = popupProc;
@@ -92,7 +92,7 @@ void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color,
     POINT mouse;
     GetCursorPos(&mouse);
     HWND front = GetForegroundWindow();
-    HMONITOR monitor = position == 4 || !front ? MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST)
+    HMONITOR monitor = caret ? MonitorFromRect(caret, MONITOR_DEFAULTTONEAREST) : position == 4 || !front ? MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST)
                                                : MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(monitor, &mi);
@@ -106,6 +106,13 @@ void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color,
     if (position == 2) y = w.top + gap;
     if (position == 3) { x = (w.left + w.right - width) / 2; y = (w.top + w.bottom - size) / 2; }
     if (position == 4) { x = mouse.x + gap; y = mouse.y + gap; }
+    if (caret) {   // dưới dòng đang gõ, hết chỗ thì lên trên
+        const int edge = MulDiv(6, dpi, 96), right = w.right - width - edge;
+        x = caret->left - width / 2;
+        x = x > right ? right : x;
+        x = x < w.left + edge ? w.left + edge : x;
+        y = caret->bottom + edge + size <= w.bottom ? caret->bottom + edge : caret->top - edge - size;
+    }
     const HBITMAP image = makeBubble(text, font, width, size, size / 4.0f, color, ink);
     if (!image) return;
     const HDC memory = CreateCompatibleDC(nullptr);

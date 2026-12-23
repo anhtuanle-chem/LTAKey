@@ -28,10 +28,10 @@ struct AiReply {
 struct FoundFix { size_t pos, fix; };   // fix: chỉ số trong danh sách
 
 std::string aiRequest(AiApi api, const std::u16string& text, const std::string& model, bool modernTone, bool english,
-                      bool typing = false);   // typing: người dùng còn đang gõ, cần trả lời nhanh
+                      bool typing = false, bool lowEffort = false);   // typing: người dùng còn đang gõ, cần trả lời nhanh
 bool aiUsesFallback(const std::string& model);   // cần thêm header anthropic-beta
 AiReply readAiReply(AiApi api, int httpStatus, const std::string& body);
-// Máy chủ báo không hỗ trợ cách ép câu trả lời theo mẫu: nên hỏi lại bằng ChatPlain
+// Máy chủ không nhận yêu cầu (không có model đó, không hiểu mẫu trả lời...) mà không phải vì key: nên hỏi lại bằng ChatPlain
 bool aiFormatRejected(int httpStatus, const std::string& body);
 // Tên các model viết được chữ trong câu trả lời của GET /models
 std::vector<std::string> readAiModels(const std::string& body);

@@ -132,6 +132,7 @@ void Composer::loadMacros(std::istream& in) {
 void Composer::reset() {
     screen_.clear();
     raw_.clear();
+    undone_.clear();
     rawValid_ = true;
     sentenceEnd_ = capNext_ = false;
     engine.reset();
@@ -216,10 +217,25 @@ Edit Composer::key(char16_t ch) {
     return type(ch, shown);
 }
 
+std::u16string Composer::slipOf(const std::u16string& keys) {
+    std::u16string word;
+    loose.reset();
+    for (const char16_t c : keys) {
+        const Edit e = loose.key(c);
+        if (e.passThrough) word += c;
+        else word = word.substr(0, word.size() - std::min(e.backspaces, word.size())) + e.insert;
+    }
+    return word;
+}
+
 // ch: phím đã bấm; shown: ký tự đưa vào engine (khác ch khi tự viết hoa)
 Edit Composer::type(char16_t ch, char16_t shown) {
     Edit e = apply(vietnamese ? engine.key(shown) : Edit{0, u"", true}, shown);
     if (shown != ch) e.passThrough = false;
+    undone_.clear();
+    if (findSlips && vietnamese && rawValid_ && !raw_.empty() && std::u16string(u" .,;:!?").find(ch) != std::u16string::npos &&
+        screen_.size() > raw_.size() && screen_.compare(screen_.size() - 1 - raw_.size(), std::u16string::npos, raw_ + ch) == 0)
+        undone_ = slipOf(raw_);
     if (ch == u' ') {
         raw_.clear();
         rawValid_ = true;

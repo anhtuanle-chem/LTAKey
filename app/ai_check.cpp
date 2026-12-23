@@ -18,11 +18,11 @@ const std::vector<AiProvider>& aiProviders() {
         {L"gemini", L"Google Gemini", L"generativelanguage.googleapis.com", L"/v1beta/openai", L"https://aistudio.google.com/apikey", A::ChatSchema, true, L"Chỉ cần tài khoản Google. Nên bắt đầu ở đây.", L"Needs only a Google account. Start here.",
          L"Có gói miễn phí, chỉ cần tài khoản Google. Ở gói miễn phí, Google có thể dùng văn bản bạn gửi để cải thiện sản phẩm của họ.",
          L"Has a free tier; you only need a Google account. On the free tier, Google may use the text you send to improve its products.",
-         {L"gemini-3.8-flash", L"gemini-3.6-flash", L"gemini-3.5-flash-lite"}},
+         {L"gemini-3.8-flash", L"gemini-3.6-flash", L"gemini-3.5-flash-lite"}, L"gemini-3.5-flash-lite"},
         {L"openai", L"ChatGPT (OpenAI)", L"api.openai.com", L"/v1", L"https://platform.openai.com/api-keys", A::ChatSchema, false, nullptr, nullptr,
          L"API của ChatGPT không có gói miễn phí. Phí tính theo lượng chữ, vào tài khoản OpenAI của bạn.",
          L"The ChatGPT API has no free tier. Usage is billed to your OpenAI account.",
-         {L"gpt-6.2-sol", L"gpt-6.3-astra", L"gpt-6.1-terra", L"gpt-6-luna"}},
+         {L"gpt-6.2-sol", L"gpt-6.3-astra", L"gpt-6.1-terra", L"gpt-6-luna"}, nullptr, true},
         {L"claude", L"Claude (Anthropic)", L"api.anthropic.com", L"/v1", L"https://platform.claude.com/settings/keys", A::Claude, false, nullptr, nullptr,
          L"Phí tính theo lượng chữ, vào tài khoản API của bạn. Với Claude Opus 5.6, Anthropic lưu văn bản 30 ngày.",
          L"Usage is billed to your API account. With Claude Opus 5.6, Anthropic keeps the text for 30 days.",
@@ -30,7 +30,7 @@ const std::vector<AiProvider>& aiProviders() {
         {L"groq", L"Groq", L"api.groq.com", L"/openai/v1", L"https://console.groq.com/keys", A::ChatSchema, true, L"Trả lời rất nhanh, chạy các model mở.", L"Very fast answers from open models.",
          L"Có gói miễn phí, giới hạn số lần và lượng chữ mỗi ngày. Chạy các model mở, trả lời rất nhanh.",
          L"Has a free plan with daily limits. Runs open models and answers very fast.",
-         {L"openai/gpt-oss-120b", L"openai/gpt-oss-20b"}},
+         {L"openai/gpt-oss-120b", L"openai/gpt-oss-20b"}, nullptr, true},
         {L"openrouter", L"OpenRouter", L"openrouter.ai", L"/api/v1", L"https://openrouter.ai/settings/keys", A::ChatSchema, true, L"Nhiều model miễn phí, khoảng 50 lần mỗi ngày.", L"Many free models, about 50 requests a day.",
          L"Có nhiều model miễn phí, khoảng 50 lần mỗi ngày. Văn bản đi qua OpenRouter rồi tới hãng chạy model đó.",
          L"Has many free models, about 50 requests a day. Text goes through OpenRouter to whoever runs the model.",
@@ -103,8 +103,8 @@ struct Request {
     HWND window;
     UINT message;
     AiConfig config;
-    std::string body, plainBody;   // rỗng: chỉ thử key. plainBody: gửi lại khi máy chủ không nhận mẫu trả lời
-    bool typing = false;
+    std::string body, plainBody;   // plainBody: gửi lại khi máy chủ không nhận body, vd. không có model nhanh hay mẫu trả lời
+    bool typing = false, test = false;   // test: thử key, body là câu mẫu
 };
 
 // Con trỏ đang ở ô mật khẩu, hoặc không hỏi được ứng dụng: khi đó không gửi gì
@@ -128,7 +128,7 @@ bool secretField() {
 }
 
 void work(const Request& r) {
-    if (r.typing && secretField()) {
+    if (r.typing && !r.test && secretField()) {
         r.job->skipped = true;
         return;
     }
@@ -137,7 +137,7 @@ void work(const Request& r) {
     const bool claude = p.api == vk::AiApi::Claude;
     std::wstring headers = L"content-type: application/json\r\n";
     headers += claude ? L"anthropic-version: 2026-10-21\r\nx-api-key: " + r.config.key + L"\r\n" : L"Authorization: Bearer " + r.config.key + L"\r\n";
-    if (r.body.empty()) {
+    if (r.test) {
         // Danh sách model của OpenRouter ai cũng xem được, nên phải hỏi riêng về key
         const bool router = !wcscmp(p.id, L"openrouter");
         HttpReply http = https(L"GET", p.host, base + (router ? L"/key" : claude ? L"/models?limit=100" : L"/models"), headers, {}, false, 20);
@@ -149,12 +149,19 @@ void work(const Request& r) {
         } else {
             r.job->reply = vk::readAiReply(p.api, static_cast<int>(http.status), http.body);
         }
-    } else {
+    }
+    if (!r.test || r.job->reply.status == vk::AiStatus::Ok) {
+        static std::atomic<int> refused{-1};   // hãng này không nhận body, lần sau gửi luôn plainBody
+        const bool plainFirst = r.typing && !r.plainBody.empty() && refused == r.config.provider;
+        const ULONGLONG began = GetTickCount64();
         if (claude && vk::aiUsesFallback(narrow(r.config.model))) headers += L"anthropic-beta: server-side-fallback-2026-07-01\r\n";
         const std::wstring path = base + (claude ? L"/messages" : L"/chat/completions");
-        HttpReply http = https(L"POST", p.host, path, headers, r.body, false, r.typing ? 30 : 300);
-        if (!r.plainBody.empty() && vk::aiFormatRejected(static_cast<int>(http.status), http.body))
+        HttpReply http = https(L"POST", p.host, path, headers, plainFirst ? r.plainBody : r.body, false, r.typing ? 30 : 300);
+        if (!plainFirst && !r.plainBody.empty() && vk::aiFormatRejected(static_cast<int>(http.status), http.body)) {
             http = https(L"POST", p.host, path, headers, r.plainBody, false, r.typing ? 30 : 300);
+            if (r.typing && http.status == 200) refused = r.config.provider;
+        }
+        r.job->ms = static_cast<int>(GetTickCount64() - began);
         r.job->reply = vk::readAiReply(p.api, static_cast<int>(http.status), http.body);
     }
     SecureZeroMemory(headers.data(), headers.size() * sizeof(wchar_t));
@@ -168,9 +175,9 @@ DWORD WINAPI worker(void* p) {
     return 0;
 }
 
-std::shared_ptr<AiJob> start(HWND window, UINT message, const AiConfig& c, std::string body, std::string plainBody, bool typing = false) {
+std::shared_ptr<AiJob> start(HWND window, UINT message, const AiConfig& c, std::string body, std::string plainBody, bool typing, bool test = false) {
     auto job = std::make_shared<AiJob>();
-    auto r = std::make_unique<Request>(Request{job, window, message, c, std::move(body), std::move(plainBody), typing});
+    auto r = std::make_unique<Request>(Request{job, window, message, c, std::move(body), std::move(plainBody), typing, test});
     HANDLE thread = CreateThread(nullptr, 0, worker, r.get(), 0, nullptr);
     if (!thread) return nullptr;
     r.release();
@@ -243,14 +250,42 @@ bool saveAiConfig(const AiConfig& c) {
            WritePrivateProfileStringW(p.id, L"Key", secret.empty() ? nullptr : secret.c_str(), file.c_str());
 }
 
-std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing) {
+namespace {
+std::shared_ptr<AiJob> ask(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing, bool test) {
     const bool english = *T(L"v", L"e") == L'e';
-    const vk::AiApi api = aiProviders()[c.provider].api;
-    auto request = [&](vk::AiApi a) { return vk::aiRequest(a, text, narrow(c.model), modernTone, english, typing); };
-    return start(window, message, c, request(api), api == vk::AiApi::Claude ? std::string() : request(vk::AiApi::ChatPlain), typing);
+    const AiProvider& p = aiProviders()[c.provider];
+    const std::string chosen = narrow(c.model), model = typing && p.quick ? narrow(p.quick) : chosen;
+    return start(window, message, c, vk::aiRequest(p.api, text, model, modernTone, english, typing, typing && p.effort),
+                 p.api == vk::AiApi::Claude ? std::string() : vk::aiRequest(vk::AiApi::ChatPlain, text, chosen, modernTone, english, typing), typing, test);
+}
+}  // namespace
+
+std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing) {
+    return ask(window, message, c, text, modernTone, typing, false);
 }
 
-std::shared_ptr<AiJob> startAiKeyTest(HWND window, UINT message, const AiConfig& c) { return start(window, message, c, {}, {}); }
+// Câu mẫu có đúng một chỗ sai, gửi y như lúc soát khi đang gõ, để biết cả đường đi có chạy không
+std::shared_ptr<AiJob> startAiKeyTest(HWND window, UINT message, const AiConfig& c) {
+    return ask(window, message, c, u"Đội bóng đã dành chiến thắng trong trận đấu tối qua.", false, true, true);
+}
+
+std::wstring aiErrorShort(const vk::AiReply& r, int provider) {
+    using S = vk::AiStatus;
+    const wchar_t* text = T(L"báo lỗi", L"returned an error");
+    switch (r.status) {
+        case S::NoConnection: text = T(L"không nối được mạng", L"could not connect"); break;
+        case S::BadKey: text = T(L"không nhận API key", L"rejected the API key"); break;
+        case S::NoMoney: text = T(L"báo hết tiền hoặc hết hạn mức", L"is out of credit or quota"); break;
+        case S::NotAllowed: text = T(L"không cho key này dùng model đã chọn", L"does not allow this model for your key"); break;
+        case S::NoModel: text = T(L"không có model đã chọn", L"does not have the chosen model"); break;
+        case S::TooMany: text = T(L"báo hết lượt, nghỉ 1 phút", L"is out of requests, pausing 1 minute"); break;
+        case S::Busy: text = T(L"đang bận, nghỉ 1 phút", L"is busy, pausing 1 minute"); break;
+        case S::Refused: text = T(L"từ chối soát câu này", L"declined this sentence"); break;
+        case S::Unreadable: text = T(L"trả lời không đọc được", L"gave an unreadable answer"); break;
+        default: break;
+    }
+    return std::wstring(aiProviders()[provider].name) + L" " + text;
+}
 
 std::wstring aiErrorText(const vk::AiReply& r, int provider) {
     using S = vk::AiStatus;

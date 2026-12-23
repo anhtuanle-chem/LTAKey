@@ -1,4 +1,5 @@
 // Cửa sổ Cài đặt AI: chọn hãng, API key và model.
+#include <algorithm>
 #include <string>
 
 #include "ai_check.h"
@@ -53,8 +54,8 @@ private:
         add(L"STATIC", L"", SS_NOPREFIX, kNote, 16, 148, 468, 38);
         add(L"STATIC", L"", SS_NOPREFIX, kStatus, 16, 190, 468, 38);
         tip(button(T(L"Thử key", L"Test key"), kTest, 12, 236, 88),
-            T(L"Hỏi máy chủ xem key có dùng được không và lấy danh sách model. Không gửi văn bản, không tốn phí.",
-              L"Asks the server whether the key works and gets the model list. Sends no text and is free."));
+            T(L"Lấy danh sách model rồi nhờ AI soát thử một câu mẫu có sẵn, để biết chắc key và model chạy được. Tốn một lượt dùng rất nhỏ.",
+              L"Gets the model list, then asks the AI to check a built-in sample sentence, so you know the key and model really work. Uses one very small request."));
         tip(button(T(L"Xoá key", L"Forget key"), kForget, 108, 236, 88), T(L"Xoá key của dịch vụ này khỏi máy.", L"Deletes this provider's key from this computer."));
         button(T(L"Hướng dẫn", L"Guide"), kGuide, 204, 236, 92);
         button(T(L"Lưu", L"Save"), IDOK, 304, 236, 88, true);
@@ -120,7 +121,6 @@ private:
         const std::shared_ptr<AiJob> job = job_;
         stopTest();
         status(L"");
-        if (job->reply.status != vk::AiStatus::Ok) return warn(aiErrorText(job->reply, config_.provider));
         config_.model = models_[selected(kModel)];
         bool known = job->models.empty();
         for (const std::wstring& m : job->models) known = known || m == config_.model;
@@ -128,7 +128,16 @@ private:
             models_ = job->models;
             showModels();
         }
-        status(known ? T(L"Key và model này dùng được. Bấm Lưu để giữ lại.", L"The key and model work. Click Save to keep them.")
+        if (job->reply.status != vk::AiStatus::Ok) {
+            if (!job->models.empty()) status(T(L"Key đúng, nhưng AI chưa soát được câu thử. Hãy chọn model khác rồi thử lại.",
+                                               L"The key is right, but the AI could not check the sample. Choose another model and test again."));
+            return warn(aiErrorText(job->reply, config_.provider));
+        }
+        const std::wstring seconds = std::to_wstring(job->ms / 1000) + T(L",", L".") + std::to_wstring(job->ms / 100 % 10);
+        const bool right = std::any_of(job->reply.fixes.begin(), job->reply.fixes.end(), [](const vk::AiFix& f) { return f.right.find(u"giành") != std::u16string::npos; });
+        const std::wstring done = right ? T(L"Dùng được. AI đã sửa đúng câu thử sau ", L"It works. The AI fixed the sample in ") + seconds + T(L" giây. Bấm Lưu để giữ lại.", L" seconds. Click Save to keep it.")
+                                        : T(L"Key dùng được, trả lời sau ", L"The key works and answered in ") + seconds + T(L" giây, nhưng AI bỏ sót lỗi trong câu thử. Model khác có thể tốt hơn.", L" seconds, but the AI missed the sample mistake. Another model may do better.");
+        status(known ? done
                      : T(L"Key dùng được, nhưng model đang chọn không có trong danh sách của tài khoản. Hãy chọn model khác.",
                          L"The key works, but the chosen model is not in your account's list. Choose another model."));
     }

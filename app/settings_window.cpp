@@ -28,7 +28,7 @@ enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kLetterV, kOutlineV, kLetterE, kOutlineE,
     kSpelling, kMechanismKey, kInstallIme, kUninstallIme, kConvertClipboard, kMacroTable,
-    kZoom, kLicense, kFolder, kReleases, kCheckUpdate, kInstallUpdate, kUpdateNow, kGuide, kAiSettings,
+    kZoom, kLicense, kFolder, kReleases, kCheckUpdate, kInstallUpdate, kUpdateNow, kGuide, kAiSettings, kSpellKey,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
@@ -80,6 +80,9 @@ const CheckItem kChecks[] = {
     {L"AI soát lỗi khi đang gõ", L"AI checks as you type", &Settings::aiLive,
      L"Mỗi khi bạn ngừng gõ, câu vừa gõ được gửi tới AI đã chọn. Có lỗi thì hiện gợi ý: Ctrl+dấu cách để sửa, gõ tiếp để bỏ qua. Bỏ qua ô mật khẩu. Mỗi lần gửi tính vào lượt dùng của key.",
      L"When you pause, the sentence you just typed goes to the chosen AI. If it finds a mistake, press Ctrl+Space to fix it or keep typing. Password boxes are skipped. Each check counts toward your key's usage."},
+    {L"Hiện trạng thái AI khi gõ", L"Show AI status as you type", &Settings::aiStatus,
+     L"Hiện ô nhỏ cho biết AI đang soát hay không thấy lỗi. Tắt thì chỉ hiện khi có lỗi chính tả hoặc AI gặp trục trặc.",
+     L"Shows a small box while the AI is checking and when it finds nothing. When off, it appears only for mistakes and problems."},
     {L"Nhớ chế độ V/E theo ứng dụng", L"Remember V/E per app", &Settings::rememberPerApp,
      L"Bật hay tắt tiếng Việt ở ứng dụng nào thì lần sau quay lại ứng dụng đó vẫn giữ như vậy.",
      L"Each app keeps the Vietnamese on/off state you last used in it."},
@@ -368,7 +371,7 @@ private:
     void buildTools() {
         begin(kTools);
         const wchar_t* open = T(L"Mở", L"Open");
-        rows(0, T(L"Trợ lý AI", L"AI assistant"), 3);
+        rows(0, T(L"Trợ lý AI", L"AI assistant"), 4);
         aiLabel_ = name(L"", kInner - 92);
         on(button(L"", kAiSettings, end_ - 84, y_ + 2, 84, false, 26));
         y_ += kRow;
@@ -377,7 +380,11 @@ private:
         about(T(L"Dán một đoạn văn để tìm lỗi chính tả. AI chính xác nhất vì hiểu nghĩa của câu. Từ điển trên máy nhanh, không cần mạng, nhưng bỏ sót nhiều hơn.",
                 L"Paste a text to find misspellings. AI is the most accurate because it understands the sentence. The built-in dictionary is fast and offline but misses more."));
         flag(&Settings::aiLive);
-        rows(1, T(L"Văn bản", L"Text"), 3);
+        flag(&Settings::aiStatus);
+        rows(1, T(L"Văn bản", L"Text"), 4);
+        keyRow(T(L"Soát chữ đã chọn", L"Check selection"), kSpellKey, false);
+        about(T(L"Bôi đen chữ ở bất kỳ ứng dụng nào rồi bấm phím này. LTAKey soát bằng từ điển, rồi gửi đoạn đó tới AI nếu bạn đã nhập key. Bấm \"Thay chỗ cũ\" để đưa bản đã sửa về chỗ đang chọn.",
+                L"Select text in any app and press this shortcut. LTAKey checks it with the dictionary, then sends it to the AI if you entered a key. Click \"Replace\" to put the corrected text back."));
         act(T(L"Chuyển mã tiếng Việt", L"Vietnamese converter"), open, kConverter);
         about(T(L"Đổi văn bản giữa Unicode, TCVN3, VNI và các bảng mã khác, đổi chữ hoa thường, bỏ dấu. Dùng được với clipboard và file .txt.",
                 L"Converts text between Unicode, TCVN3, VNI and other charsets, changes letter case and removes marks. Works on the clipboard and .txt files."));
@@ -649,6 +656,7 @@ private:
         select(kCharset, settings_.charset);
         select(kMethod, settings_.method);
         setKey(kHotkey, settings_.hotkey);
+        setKey(kSpellKey, settings_.spellKey);
         setKey(kRestoreKey, settings_.restoreKey);
         select(kF4Charset, settings_.f4Charset);
         select(kPopupPosition, settings_.popupPosition);
@@ -671,6 +679,7 @@ private:
         s.englishUi = chosen(kLanguage, 2);
         s.mechanismKey = keyOf(kMechanismKey);
         s.hotkey = keyOf(kHotkey);
+        s.spellKey = keyOf(kSpellKey);
         s.restoreKey = keyOf(kRestoreKey);
         s.zoom = selected(kZoom);
         s.f4Charset = selected(kF4Charset);
@@ -709,11 +718,12 @@ private:
 
     // Phím tắt trùng nhau, hoặc trùng phím chức năng đang bật
     static std::wstring clashing(const Settings& s) {
-        if (s.hotkey && s.hotkey == s.mechanismKey) return hotkeyName(s.hotkey);
+        if (s.hotkey && (s.hotkey == s.mechanismKey || s.hotkey == s.spellKey)) return hotkeyName(s.hotkey);
+        if (s.spellKey && s.spellKey == s.mechanismKey) return hotkeyName(s.spellKey);
         const UINT m = (s.fnModifiers & 1 ? MOD_CONTROL : 0) | (s.fnModifiers & 2 ? MOD_SHIFT : 0) | (s.fnModifiers & 4 ? MOD_ALT : 0) |
                        (s.fnModifiers & 8 ? MOD_WIN : 0);
         for (int i = 0; i < 12; ++i)
-            for (const int code : {s.hotkey, s.mechanismKey})
+            for (const int code : {s.hotkey, s.mechanismKey, s.spellKey})
                 if (m && (s.fnKeys >> i & 1) && code == packHotkey(m, VK_F1 + i)) return hotkeyName(code);
         return {};
     }

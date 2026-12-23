@@ -33,7 +33,7 @@ Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "N�
     powershell -ExecutionPolicy Bypass -File .\package.ps1
 
 Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
-Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.5.0`,
+Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.6.0`,
 và đính kèm `LTAKey-<phiên bản>-setup.exe`. LTAKey so tag của bản phát hành mới nhất với bản đang chạy, và khi người dùng bấm
 "Cập nhật ngay" thì tải đúng file đó, kiểm tra SHA-256 do GitHub công bố cùng chứng chỉ ký (`LTAKEY_SIGNER` trong
 `app/update_check.cpp`), rồi chạy với `/SILENT /RELAUNCH`. Đổi chứng chỉ thì phải đổi mã này trong một bản ký bằng chứng chỉ cũ trước.
@@ -71,11 +71,11 @@ Dựa trên luật cấu tạo âm tiết, danh sách lỗi thường gặp tron
 Hồ Ngọc Đức (`third_party/wordlist`). Bắt được chữ sai cấu tạo, lẫn hỏi/ngã, sai phụ âm, thiếu dấu và gõ nhầm phím, kèm gợi ý.
 Không hiểu nghĩa của câu. Thêm từ riêng trong `chinhta.txt`, mỗi dòng `sai = đúng`.
 
-Lời nhắc khi gõ hiện ở một ô nhỏ: Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua (cơ chế IME chỉ nhắc).
+Lời nhắc khi gõ hiện ở một ô nhỏ ngay dưới con trỏ (`app/caret.cpp`): Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua (cơ chế IME chỉ nhắc).
 
 **Bằng AI** (tuỳ chọn, chính xác nhất): mục "Công cụ, AI", chọn Gemini, ChatGPT, Claude, Groq, OpenRouter, DeepSeek, Mistral hoặc Grok rồi
 nhập API key. Gemini, Groq và OpenRouter có gói miễn phí. Tìm được cả lỗi theo ngữ cảnh như "dành/giành". Văn bản chỉ được gửi khi bấm
-"Kiểm tra bằng AI", hoặc khi bật "AI soát lỗi khi đang gõ" (mặc định tắt, xem `engine/live_check.h`); phí nếu có tính vào tài khoản của bạn.
+"Kiểm tra bằng AI", khi soát chữ đang chọn bằng Ctrl+Alt+G, hoặc khi bật "AI soát lỗi khi đang gõ" (mặc định tắt, xem `engine/live_check.h`); phí nếu có tính vào tài khoản của bạn.
 Key được mã hoá bằng DPAPI trong `ai.ini`. Câu hỏi và cách đọc trả lời ở `engine/ai_spelling.cpp`, phần gọi mạng ở `app/ai_check.cpp`.
 Với Claude Opus và Sonnet, yêu cầu bật `fallbacks`: khi model từ chối thì Anthropic tự chuyển sang model dự phòng.
 

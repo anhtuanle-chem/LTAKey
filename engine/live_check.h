@@ -24,6 +24,7 @@ public:
     void answered(const std::u16string& recent, const std::vector<AiFix>& fixes);   // cho đoạn passage() trả về gần nhất
     Hint next(const std::u16string& recent);   // gợi ý kế tiếp còn đúng chỗ, rỗng nếu hết
     void ignore(const Hint& h);                // đừng gợi ý lại lỗi này
+    bool ignores(const std::u16string& wrong) const;
     void reset();                              // người dùng đã sang chỗ khác
 
 private:

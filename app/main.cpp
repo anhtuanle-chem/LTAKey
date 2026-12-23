@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -11,6 +12,7 @@
 
 #include "ai_check.h"
 #include "apps_window.h"
+#include "caret.h"
 #include "composer.h"
 #include "convert_window.h"
 #include "chord.h"
@@ -39,8 +41,9 @@ constexpr UINT WM_SHOW_SETTINGS = WM_APP + 2;
 constexpr UINT WM_SPELL_HINT = WM_APP + 3;
 constexpr UINT WM_UPDATE_REPLY = WM_APP + 4;
 constexpr UINT WM_LIVE_REPLY = WM_APP + 5;
-constexpr int kHotkeyToggle = 1, kHotkeyMechanism = 2, kHotkeyFn = 20;   // kHotkeyFn + i: phím F(i+1)
-constexpr UINT_PTR kGameTimer = 1, kUpdateTimer = 3, kLiveTimer = 4, kOfferTimer = 5;
+constexpr UINT WM_CARET = WM_APP + 6;
+constexpr int kHotkeyToggle = 1, kHotkeyMechanism = 2, kHotkeySpell = 3, kHotkeyFn = 20;   // kHotkeyFn + i: phím F(i+1)
+constexpr UINT_PTR kGameTimer = 1, kUpdateTimer = 3, kLiveTimer = 4, kOfferTimer = 5, kCaretTimer = 6, kGrabTimer = 7;
 enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps, kMenuUpdateIme, kMenuGuide, kMenuNewVersion, kMenuReleases, kMenuConvertClipboard, kMenuFixWord, kMenuAiSettings,
                    kMenuCharset = 100, kMenuMethod = 200, kMenuTone = 300 };
 
@@ -58,8 +61,13 @@ bool g_vietnamese = true;       // chế độ chung, cho ứng dụng không c�
 vk::Speller g_speller;
 vk::Hint g_offer;               // chỗ sai đang được gợi ý, rỗng nếu không có
 bool g_offerFromAi = false, g_acceptOnRelease = false;
+vk::Hint g_told;                // lỗi từ điển vừa nhắc, để không nhắc lại khi gõ tiếp
+std::shared_ptr<CaretJob> g_caret;   // đang tìm con trỏ để đặt ô nhắc
 vk::LiveCheck g_live;           // AI soát khi đang gõ
 std::shared_ptr<AiJob> g_liveJob;
+std::u16string g_liveText;      // đoạn vừa gửi
+HWND g_liveSkipped;             // cửa sổ đã báo là không soát được
+bool g_toldNoKey = false;
 int g_liveProvider = 0;
 ULONGLONG g_liveNext = 0;       // chưa gửi trước lúc này
 std::wstring g_liveRefused;     // key và model đã bị từ chối: thôi gửi tới khi người dùng đổi
@@ -94,6 +102,7 @@ void dropOffer() {
     if (!g_offer) return;
     g_offer = {};
     g_acceptOnRelease = false;
+    g_caret = nullptr;
     KillTimer(g_window, kOfferTimer);
     hidePopup();
 }
@@ -101,6 +110,7 @@ void dropOffer() {
 void resetTyping() {
     shadow().abandon();   // xoá cả composer()
     dropOffer();
+    g_told = {};
     g_live.reset();
 }
 
@@ -122,32 +132,62 @@ bool layoutBlocked() {
     return g_settings.usLayoutOnly && HIWORD(reinterpret_cast<ULONG_PTR>(currentLayout())) != 0x0409;
 }
 
-void hintSpelling() {
-    std::u16string wrong, right;
+bool wordEnd(char16_t c) { return c && std::u16string(u" .,;:!?").find(c) != std::u16string::npos; }
+
+// Vừa gõ dấu cách hoặc dấu câu ngay sau một chữ
+void hintSpelling(char16_t ch) {
     const std::u16string& recent = composer().recent();
-    if (!g_settings.spellHint || !composer().vietnamese || !g_speller.checkTail(recent, wrong, right)) return;
-    const size_t pos = recent.rfind(wrong);
-    if (pos == std::u16string::npos) return;
-    g_offer = {pos, wrong, right};
+    if (!g_settings.spellHint || !composer().vietnamese || !wordEnd(ch) || recent.size() < 2 || recent.back() != ch ||
+        recent[recent.size() - 2] == u' ' || wordEnd(recent[recent.size() - 2]))
+        return;
+    vk::Hint h;
+    // Chữ sai cấu tạo thường đã bị trả về phím gốc, nên phải xét chữ lúc còn dấu
+    if (!composer().undone().empty()) {
+        h.right = g_speller.meant(recent, composer().undone());
+        const size_t space = recent.rfind(u' ', recent.size() - 2);
+        h.pos = space == std::u16string::npos ? 0 : space + 1;
+        if (!h.right.empty()) h.wrong = recent.substr(h.pos, recent.size() - 1 - h.pos);
+    }
+    if (!h && !g_speller.checkTail(recent, h.wrong, h.right, &h.pos)) return;
+    if ((h.pos == g_told.pos && h.wrong == g_told.wrong) || !vk::hintFits(recent, h)) return;
+    g_offer = g_told = h;
     g_offerFromAi = false;
     PostMessageW(g_window, WM_SPELL_HINT, 0, 0);
 }
 
 // ---- AI soát khi đang gõ ----
 
-// Mỗi phím gõ ra chữ thì đếm lại từ đầu, nên chỉ gửi khi đã ngừng tay
-void typed() {
-    if (g_settings.aiLive && composer().vietnamese) SetTimer(g_window, kLiveTimer, 1200, nullptr);
+// Hết câu thì gửi gần như ngay. Còn lại mỗi phím gõ ra chữ thì đếm lại từ đầu, nên chỉ gửi khi đã ngừng tay
+void typed(char16_t ch) {
+    if (!g_settings.aiLive || !composer().vietnamese) return;
+    const std::u16string& recent = composer().recent();
+    const bool sentence = (ch == u'.' || ch == u'!' || ch == u'?') && !recent.empty() && recent.back() == ch;
+    SetTimer(g_window, kLiveTimer, sentence ? 400 : 1200, nullptr);
 }
 
-void showOffer() {
+void placeOffer(const RECT* caret) {
+    g_caret = nullptr;
+    KillTimer(g_window, kCaretTimer);
     if (!g_offer) return;
     const std::wstring wrong(g_offer.wrong.begin(), g_offer.wrong.end()), right(g_offer.right.begin(), g_offer.right.end());
     // Ở cơ chế IME, chữ do DLL trong ứng dụng gõ nên LTAKey chỉ nhắc, không sửa thay được
     const std::wstring how = g_useHook ? T(L"     Ctrl+Cách để sửa", L"     Ctrl+Space to fix") : L"";
     showTextPopup(g_instance, (g_offerFromAi ? L"AI:  " : L"") + wrong + L"  \u2192  " + right + how, RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition,
-                  g_useHook ? g_window : nullptr, g_useHook ? kMenuFixWord : 0);
+                  g_useHook ? g_window : nullptr, g_useHook ? kMenuFixWord : 0, RGB(255, 255, 255), caret);
     SetTimer(g_window, kOfferTimer, g_useHook ? 9000 : 2500, nullptr);
+}
+
+// Ô nhắc nằm ngay dưới chữ đang gõ. Ứng dụng không cho biết con trỏ ở đâu, hoặc trả lời chậm, thì dùng chỗ của ô V/E
+void showOffer() {
+    if (!g_offer) return;
+    g_caret = findCaret(g_window, WM_CARET);
+    if (!g_caret) return placeOffer(nullptr);
+    SetTimer(g_window, kCaretTimer, 300, nullptr);
+}
+
+// Vài chữ về AI, không che lời nhắc đang chờ trả lời
+void showStatus(const std::wstring& text, COLORREF color, UINT command = 0) {
+    if (!g_offer) showTextPopup(g_instance, text, color, g_settings.popupPosition, command ? g_window : nullptr, command);
 }
 
 void nextOffer() {
@@ -173,6 +213,8 @@ void acceptOffer() {
     nextOffer();
 }
 
+constexpr COLORREF kStatusColor = RGB(0x44, 0x50, 0x5E), kWarnColor = RGB(0xB0, 0x5A, 0x00);
+
 std::wstring liveAccount(const AiConfig& c) { return std::to_wstring(c.provider) + L" " + c.model + L" " + c.key; }
 
 void liveTimer() {
@@ -186,31 +228,53 @@ void liveTimer() {
     const std::u16string text = g_live.passage(composer().recent());
     if (text.empty()) return;
     const AiConfig c = loadAiConfig();
-    if (c.key.empty() || liveAccount(c) == g_liveRefused) return;
+    if (c.key.empty()) {
+        if (!g_toldNoKey) showStatus(T(L"AI chưa soát được vì chưa có API key. Bấm vào đây để nhập.", L"AI checking needs an API key. Click here to enter it."), kWarnColor, kMenuAiSettings);
+        g_toldNoKey = true;
+        return;
+    }
+    if (liveAccount(c) == g_liveRefused) return;
     g_liveProvider = c.provider;
+    g_liveText = text;
     g_liveNext = now + 4000;
     g_liveJob = startAiSpelling(g_window, WM_LIVE_REPLY, c, text, g_settings.modernTone != 0, true);
+    if (g_liveJob && g_settings.aiStatus) showStatus(T(L"AI đang soát...", L"AI is checking..."), kStatusColor);
 }
 
 void liveReply() {
     if (!g_liveJob || !g_liveJob->done) return;
     const std::shared_ptr<AiJob> job = std::move(g_liveJob);
     g_liveJob = nullptr;
-    if (job->skipped) return;
+    if (job->skipped) {
+        if (g_settings.aiStatus && g_liveSkipped != g_foreground)
+            showStatus(T(L"AI không soát ở ô này: ô mật khẩu, hoặc ứng dụng không cho biết đó là ô gì.", L"AI skips this box: it is a password box, or the app does not say what it is."), kStatusColor);
+        g_liveSkipped = g_foreground;
+        return;
+    }
     using S = vk::AiStatus;
+    std::vector<vk::AiFix>& fixes = job->reply.fixes;
     switch (job->reply.status) {
-        case S::Ok:
-            g_live.answered(composer().recent(), job->reply.fixes);
-            return nextOffer();
+        case S::Ok: {
+            fixes.erase(std::remove_if(fixes.begin(), fixes.end(), [](const vk::AiFix& f) {
+                return g_speller.accepts(f.wrong) || g_live.ignores(f.wrong) || f.wrong.size() > 40 || f.right.size() > 60 || g_liveText.find(f.wrong) == std::u16string::npos;
+            }), fixes.end());
+            g_live.answered(composer().recent(), fixes);
+            nextOffer();
+            if (g_offer || (fixes.empty() && !g_settings.aiStatus)) return;
+            if (fixes.empty()) return showStatus(T(L"AI không thấy lỗi", L"AI found no mistakes"), RGB(0x1B, 0x7A, 0x3D));
+            // Người dùng đã gửi tin hoặc sang chỗ khác: không sửa thay được nữa nhưng vẫn cho biết
+            const vk::AiFix& f = fixes.front();
+            return showStatus(L"AI:  " + std::wstring(f.wrong.begin(), f.wrong.end()) + L"  \u2192  " + std::wstring(f.right.begin(), f.right.end()), kWarnColor);
+        }
         case S::NoConnection: case S::TooMany: case S::Busy:
-            g_liveNext = GetTickCount64() + 60000;
-            return;
+            g_liveNext = GetTickCount64() + (job->reply.status == S::NoConnection ? 20000 : 60000);
+            return showStatus(aiErrorShort(job->reply, g_liveProvider), kWarnColor);
         case S::BadKey: case S::NoMoney: case S::NotAllowed: case S::NoModel: case S::Other:
             g_liveRefused = liveAccount(loadAiConfig());
-            showTextPopup(g_instance, T(L"AI không soát được khi gõ. Bấm vào đây để xem lại key.", L"AI checking stopped. Click here to review the key."),
-                          RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition, g_window, kMenuAiSettings);
-            return;
+            return showStatus(aiErrorShort(job->reply, g_liveProvider) + T(L". Đã thôi soát, bấm vào đây để xem lại key.", L". Checking stopped. Click here to review the key."),
+                              kWarnColor, kMenuAiSettings);
         default:
+            if (g_settings.aiStatus) showStatus(aiErrorShort(job->reply, g_liveProvider), kStatusColor);
             return;
     }
 }
@@ -220,12 +284,15 @@ void followKey(const KBDLLHOOKSTRUCT& k) {
     if ((!g_settings.spellHint && !g_settings.aiLive) || !composer().vietnamese || g_gameRunning ||
         down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) return resetTyping();
     if (g_settings.restoreKey && k.vkCode == hotkeyKey(g_settings.restoreKey)) shadow().restore();
-    else if (k.vkCode == VK_BACK) shadow().backspace();
+    else if (k.vkCode == VK_BACK) {
+        g_told = {};
+        shadow().backspace();
+    }
     else if (k.vkCode == VK_RETURN || k.vkCode == VK_TAB) shadow().delimiter(k.vkCode == VK_RETURN);
     else if (char16_t ch = toChar(k)) {
         shadow().key(ch);
-        if (ch == u' ') hintSpelling();
-        typed();
+        hintSpelling(ch);
+        typed(ch);
     } else {
         resetTyping();
     }
@@ -265,6 +332,7 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
         return true;
     }
     if (k.vkCode == VK_BACK) {
+        g_told = {};
         vk::Edit e = composer().backspace();
         if (e.passThrough) return false;
         sendEdit(g_window, e, g_send);
@@ -282,8 +350,8 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
         return false;
     }
     vk::Edit e = composer().key(ch);
-    if (ch == u' ') hintSpelling();
-    typed();
+    hintSpelling(ch);
+    typed(ch);
     if (e.passThrough) return false;
     sendEdit(g_window, e, g_send);
     return true;
@@ -482,6 +550,10 @@ void applySettings() {
     o.foreignConsonants = g_settings.foreignConsonants;
     c.engine.setOptions(o);
     c.engine.setMethod(static_cast<vk::InputMethod>(rule.method >= 0 ? rule.method : g_settings.method));
+    o.spellCheck = o.autoRestore = false;
+    c.loose.setOptions(o);
+    c.loose.setMethod(static_cast<vk::InputMethod>(rule.method >= 0 ? rule.method : g_settings.method));
+    c.findSlips = g_settings.spellHint != 0;
     c.charset = static_cast<vk::Charset>(rule.charset >= 0 ? rule.charset : g_settings.charset);
     c.macrosEnabled = rule.macros >= 0 ? rule.macros != 0 : g_settings.macrosEnabled != 0;
     c.macrosWhenOff = g_settings.macrosWhenOff;
@@ -588,6 +660,7 @@ void loadKeyMap() {
     vk::KeyMap map;
     if (text.empty() || vk::parseKeyMap(to16(text), map)) vk::parseKeyMap(vk::defaultKeyMapText(), map);
     composer().engine.setUserKeyMap(map);
+    composer().loose.setUserKeyMap(map);
 }
 
 std::wstring writeError() {
@@ -685,7 +758,83 @@ std::wstring ignoreWord(const std::wstring& word) {
     return {};
 }
 
-void checkSpelling() { showSpellWindow(g_instance, g_speller, {editWords, ignoreWord}); }
+void pasteBack(HWND window, const std::wstring& text);
+void checkSpelling() { showSpellWindow(g_instance, g_speller, {editWords, ignoreWord, pasteBack}); }
+
+// ---- Soát chữ đang bôi đen: nhờ ứng dụng chép ra clipboard, đọc rồi trả clipboard lại ----
+
+struct Grab {
+    int step = 0;   // 1 chờ nhả phím tắt, 2 chờ ứng dụng chép, 3 chờ cửa sổ cũ lên trước rồi dán
+    ULONGLONG until = 0;
+    DWORD sequence = 0;
+    HWND window = nullptr;
+    std::wstring old;
+} g_grab;
+
+void press(WORD modifier, WORD key, DWORD flags) {
+    INPUT in[4]{};
+    for (int i = 0; i < 4; ++i) {
+        in[i].type = INPUT_KEYBOARD;
+        in[i].ki.wVk = i == 0 || i == 3 ? modifier : key;
+        in[i].ki.dwFlags = (i > 1 ? KEYEVENTF_KEYUP : 0) | (i == 1 || i == 2 ? flags : 0);
+        in[i].ki.dwExtraInfo = kSelfTag;
+    }
+    SendInput(4, in, sizeof(INPUT));
+}
+
+void checkSelection() {
+    const HWND window = GetForegroundWindow();
+    if (!window || isShellOrSelf(window)) return checkSpelling();
+    resetTyping();
+    g_grab = {1, GetTickCount64() + 2000, 0, window, {}};
+    SetTimer(g_window, kGrabTimer, 20, nullptr);
+}
+
+void pasteBack(HWND window, const std::wstring& text) {
+    if (!setClipboardText(g_window, text)) return notify(T(L"Không mở được clipboard.", L"Could not open the clipboard."));
+    if (!IsWindow(window) || !SetForegroundWindow(window))
+        return notify(T(L"Không quay lại được cửa sổ cũ. Văn bản đã sửa đang ở clipboard, hãy tự dán.", L"Could not return to the window. The corrected text is on the clipboard, paste it yourself."));
+    g_grab = {3, GetTickCount64() + 2000, 0, window, {}};
+    SetTimer(g_window, kGrabTimer, 60, nullptr);
+}
+
+void grabStep() {
+    const bool late = GetTickCount64() > g_grab.until;
+    auto finish = [] {
+        KillTimer(g_window, kGrabTimer);
+        g_grab.step = 0;
+    };
+    const bool held = down(VK_CONTROL) || down(VK_MENU) || down(VK_SHIFT) || down(VK_LWIN) || down(VK_RWIN);
+    if (g_grab.step == 1) {
+        if (late || GetForegroundWindow() != g_grab.window) return finish();
+        if (held) return;
+        getClipboardText(g_window, g_grab.old);
+        g_grab.sequence = GetClipboardSequenceNumber();
+        press(VK_CONTROL, VK_INSERT, KEYEVENTF_EXTENDEDKEY);   // Ctrl+C trong cửa sổ dòng lệnh sẽ ngắt chương trình đang chạy
+        g_grab.step = 2;
+        g_grab.until = GetTickCount64() + 1000;
+    } else if (g_grab.step == 2) {
+        const bool copied = GetClipboardSequenceNumber() != g_grab.sequence;
+        if (!copied && !late) return;
+        std::wstring text;
+        if (!copied || (!getClipboardText(g_window, text) && !late)) {
+            if (copied) return;   // ứng dụng còn đang ghi
+            finish();
+            return notify(T(L"Hãy bôi đen đoạn cần soát trước, rồi bấm ", L"Select the text to check first, then press ") + hotkeyName(g_settings.spellKey) + L".");
+        }
+        finish();
+        if (!g_grab.old.empty()) setClipboardText(g_window, g_grab.old, true);
+        if (text.find_first_not_of(L" \t\r\n") == std::wstring::npos) return notify(T(L"Chỗ đang chọn không có chữ.", L"The selection has no text."));
+        showSpellWindow(g_instance, g_speller, {editWords, ignoreWord, pasteBack}, text, g_grab.window);
+    } else if (g_grab.step == 3) {
+        if (late) return finish();
+        if (held || GetForegroundWindow() != g_grab.window) return;
+        finish();
+        press(VK_CONTROL, 'V', 0);
+    } else {
+        finish();
+    }
+}
 
 void editKeyMap() {
     std::wstring text = readText(dataPath(L"keymap.txt"));
@@ -702,6 +851,7 @@ void editKeyMap() {
                        if (bad) return badLineError(bad);
                        if (!writeText(dataPath(L"keymap.txt"), edited)) return writeError();
                        composer().engine.setUserKeyMap(map);
+                       composer().loose.setUserKeyMap(map);
                        publishTables();
                        applySettings();
                        return {};
@@ -756,13 +906,14 @@ void pauseKeys(bool pause) {
     g_keysPaused = pause;
     g_chord.cancel();
     resetTyping();
-    for (int id : {kHotkeyToggle, kHotkeyMechanism}) UnregisterHotKey(g_window, id);
+    for (int id : {kHotkeyToggle, kHotkeyMechanism, kHotkeySpell}) UnregisterHotKey(g_window, id);
     if (pause) {
         for (int i = 0; i < 12; ++i) UnregisterHotKey(g_window, kHotkeyFn + i);
         return;
     }
     registerKey(kHotkeyToggle, g_settings.hotkey);
     registerKey(kHotkeyMechanism, g_settings.mechanismKey);
+    registerKey(kHotkeySpell, g_settings.spellKey);
     registerFnKeys(g_settings);
 }
 
@@ -895,17 +1046,17 @@ void updateReply(LPARAM reply) {
 }
 
 std::wstring saveSettingsForm(const Settings& s, bool autostart) {
-    if (s.hotkey != g_settings.hotkey || s.mechanismKey != g_settings.mechanismKey) {
-        // Nhả cả hai trước, vì người dùng có thể đổi chỗ hai phím cho nhau
-        auto registerBoth = [](const Settings& from) -> int {   // trả về phím không đăng ký được
-            for (int id : {kHotkeyToggle, kHotkeyMechanism}) UnregisterHotKey(g_window, id);
-            const bool first = registerKey(kHotkeyToggle, from.hotkey), second = registerKey(kHotkeyMechanism, from.mechanismKey);
-            return !first ? from.hotkey : !second ? from.mechanismKey : 0;
+    if (s.hotkey != g_settings.hotkey || s.mechanismKey != g_settings.mechanismKey || s.spellKey != g_settings.spellKey) {
+        // Nhả cả ba trước, vì người dùng có thể đổi chỗ các phím cho nhau
+        auto registerAll = [](const Settings& from) -> int {   // trả về phím không đăng ký được
+            for (int id : {kHotkeyToggle, kHotkeyMechanism, kHotkeySpell}) UnregisterHotKey(g_window, id);
+            const bool third = registerKey(kHotkeySpell, from.spellKey), first = registerKey(kHotkeyToggle, from.hotkey), second = registerKey(kHotkeyMechanism, from.mechanismKey);
+            return !first ? from.hotkey : !second ? from.mechanismKey : !third && from.spellKey != g_settings.spellKey ? from.spellKey : 0;
         };
         // Phím chức năng có thể đang giữ đúng phím vừa chọn, đăng ký lại ở dưới
         for (int i = 0; i < 12; ++i) UnregisterHotKey(g_window, kHotkeyFn + i);
-        if (const int failed = registerBoth(s)) {
-            registerBoth(g_settings);
+        if (const int failed = registerAll(s)) {
+            registerAll(g_settings);
             registerFnKeys(g_settings);
             return T(L"Phím ", L"The shortcut ") + hotkeyName(failed) +
                    T(L" đang được ứng dụng khác dùng. Hãy chọn phím khác.", L" is used by another app.");
@@ -1064,6 +1215,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_HOTKEY:
             if (wParam == kHotkeyToggle) setVietnamese(!composer().vietnamese);
             else if (wParam == kHotkeyMechanism) switchMechanism();
+            else if (wParam == kHotkeySpell) checkSelection();
             else functionKey(static_cast<int>(wParam) - kHotkeyFn);
             return 0;
         case WM_TRAY:
@@ -1074,6 +1226,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (wParam == kClipboardTimer) restoreClipboard(hwnd);
             if (wParam == kLiveTimer) liveTimer();
             if (wParam == kOfferTimer) offerExpired();
+            if (wParam == kCaretTimer) placeOffer(nullptr);
+            if (wParam == kGrabTimer) grabStep();
             if (wParam == kUpdateTimer) {
                 updateVersionTimer();
                 askVersion();
@@ -1095,6 +1249,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_LIVE_REPLY:
             liveReply();
+            return 0;
+        case WM_CARET:
+            if (g_caret && g_caret->done) {
+                const std::shared_ptr<CaretJob> job = g_caret;
+                placeOffer(job->found ? &job->rect : nullptr);
+            }
             return 0;
         case WM_SHOW_SETTINGS:
             openSettings();
@@ -1241,6 +1401,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     foregroundChanged(GetForegroundWindow());
     registerKey(kHotkeyToggle, g_settings.hotkey);
     registerKey(kHotkeyMechanism, g_settings.mechanismKey);
+    registerKey(kHotkeySpell, g_settings.spellKey);
     registerFnKeys(g_settings);
     updateGameTimer();
     updateVersionTimer(byWindows ? 60 * 1000 : 1500);   // máy vừa bật có thể chưa có mạng

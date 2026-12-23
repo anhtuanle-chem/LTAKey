@@ -444,6 +444,29 @@ void testSpelling() {
         }
     expect(d.checkTail(u"đẹp rấtt ", wrong, right) && right == u"rất", "nhac chu go sai");
     expect(!d.checkTail(u"mở file ", wrong, right), "khong nhac tieng Anh");
+    size_t pos = 0;
+    expect(d.checkTail(u"lời chia sẽ.", wrong, right, &pos) && right == u"chia sẻ" && pos == 4, "nhac truoc dau cau");
+    expect(!d.checkTail(u"tôi củng ", wrong, right) && d.checkTail(u"tôi củng được ", wrong, right, &pos) && right == u"cũng được" && pos == 4, "nhac khi du hai ben");
+    expect(d.checkTail(u"bạn đả làm ", wrong, right, &pos) && wrong == u"đả" && right == u"đã" && pos == 4 && !d.checkTail(u"đả kích ai ", wrong, right), "nhac chu dung truoc");
+    {   // chữ sai cấu tạo bị trả về phím gốc
+        vk::Composer c;
+        vk::EngineOptions loose;
+        loose.spellCheck = loose.autoRestore = false;
+        c.loose.setOptions(loose);
+        c.findSlips = true;
+        auto slip = [&](const char* keys) {
+            c.reset();
+            for (; *keys; ++keys) c.key(static_cast<char16_t>(*keys));
+            return c.undone().empty() ? std::u16string() : d.meant(c.recent(), c.undone());
+        };
+        const std::pair<const char*, const char16_t*> typos[] = {{"uwngs dugj ", u"dụng"}, {"khoog ", u"không"}, {"nhuwg ", u"nhưng"}, {"ddepj raatts ", u"rất"}, {"chugs ", u"chúng"}};
+        for (const auto& [keys, want] : typos)
+            if (const std::u16string got = slip(keys); got != want) {
+                expect(false, "hieu chu da tra ve phim goc");
+                std::printf("  [%s] man hinh [%s] con dau [%s] doan [%s]\n", keys, utf8(c.recent()).c_str(), utf8(c.undone()).c_str(), utf8(got).c_str());
+            }
+        expect(slip("dungf ") == u"" && slip("dungf windows ") == u"" && slip("cos speed ") == u"" && slip("cais book ") == u"", "khong doan tieng Anh");
+    }
     expect(suggest(u"KỶ THUẬT") == u"KỸ THUẬT", "viet hoa");
     for (const char16_t* text : good)
         for (const vk::SpellIssue& i : d.check(text))

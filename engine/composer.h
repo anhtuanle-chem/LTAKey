@@ -21,6 +21,9 @@ public:
     void reset();
     bool newLine() const { return capNext_ && screen_.empty(); }   // vừa Enter, chưa gõ gì
     const std::u16string& recent() const { return screen_; }   // chữ vừa gõ, để kiểm tra chính tả
+    // Từ vừa gõ xong nếu cứ bỏ dấu theo phím đã bấm, khi engine đã để nguyên phím vì không phải tiếng Việt ("nhuwg" là "nhưg").
+    // Rỗng nếu không có, hoặc findSlips tắt
+    const std::u16string& undone() const { return undone_; }
     bool macroStarts() const;  // các phím vừa gõ có thể là phần đầu của một từ gõ tắt
     void loadMacros(std::istream& utf8);   // định dạng evkmacro.txt: tắt||nội dung
 
@@ -30,9 +33,12 @@ public:
     bool autoCapitalize = false;           // viết hoa sau Enter và sau . ! ?
     Charset charset = Charset::Unicode;    // đổi xong phải gọi reset()
     VietEngine engine;
+    bool findSlips = false;                // tính undone(), để nhắc chính tả
+    VietEngine loose;                      // như engine nhưng không kiểm tra cấu tạo từ, chỉ dùng cho undone()
 
 private:
     Edit type(char16_t ch, char16_t shown);
+    std::u16string slipOf(const std::u16string& keys);
     std::u16string token() const;          // phần sau dấu cách cuối cùng
     const std::u16string* findMacro() const;
     Edit apply(const Edit& e, char16_t typed);
@@ -43,6 +49,7 @@ private:
     // Chỉ đổi sang bảng mã đích khi tính phần cần sửa.
     std::u16string screen_;
     std::u16string raw_;       // các phím đã gõ của từ hiện tại
+    std::u16string undone_;
     bool sentenceEnd_ = false; // vừa gõ . ! ?
     bool capNext_ = false;     // chữ cái tiếp theo cần viết hoa
     bool rawValid_ = true;     // false khi đã xoá lùi nên không còn biết chắc phím gốc

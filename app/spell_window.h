@@ -11,6 +11,8 @@ struct SpellActions {
     std::function<void()> editWords;
     // Không báo lỗi từ này nữa. Trả về câu báo lỗi, rỗng nếu đã lưu.
     std::function<std::wstring(const std::wstring& word)> ignoreWord;
+    std::function<void(HWND window, const std::wstring& text)> pasteBack;   // thay đoạn đang bôi đen trong cửa sổ đó
 };
 
-void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, SpellActions actions);
+void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, SpellActions actions,
+                     const std::wstring& text = {}, HWND from = nullptr);   // text: đoạn lấy từ cửa sổ from, soát ngay

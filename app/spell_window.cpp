@@ -20,6 +20,17 @@ public:
     ~SpellWindow() override { current = nullptr; }
     static SpellWindow* current;
 
+    // Đoạn vừa bôi đen ở cửa sổ khác: soát ngay bằng từ điển, rồi bằng AI nếu đã có key
+    void take(const std::wstring& s, HWND from) {
+        if (job_) finishWaiting();
+        from_ = from;
+        rows_.clear();
+        SetWindowTextW(item(kText), s.c_str());
+        SetWindowTextW(item(kCopy), from ? T(L"Thay chỗ cũ", L"Replace") : T(L"Chép văn bản", L"Copy text"));
+        check();
+        if (s.size() <= kAiTextLimit && !loadAiConfig().key.empty()) askAi();
+    }
+
 private:
     enum { kText = 100, kList, kClipboard, kFix, kCopy, kWords, kStatus, kAi, kAiSettings, kGuide, kFixOne, kIgnore, kIntro };
     struct Row { size_t pos; std::u16string wrong, right, reason; };
@@ -64,7 +75,9 @@ private:
               L"Applies only the selected suggestion and moves to the next one. Double-clicking a row does the same."));
         tip(button(T(L"Bỏ qua từ này", L"Ignore word"), kIgnore, 228, 450, 108),
             T(L"Thêm từ này vào \"Từ của tôi\" để không báo lỗi nữa.", L"Adds the word to \"My words\" so it is no longer reported."));
-        button(T(L"Chép văn bản", L"Copy text"), kCopy, 344, 450, 104);
+        tip(button(T(L"Chép văn bản", L"Copy text"), kCopy, 344, 450, 104),
+            T(L"Chép văn bản đã sửa vào clipboard. Nếu mở cửa sổ này bằng phím tắt soát chữ đang chọn thì dán luôn vào chỗ cũ.",
+              L"Copies the corrected text. If you opened this window with the shortcut for selected text, it also replaces the selection."));
         tip(button(T(L"Từ của tôi...", L"My words..."), kWords, 456, 450, 92),
             T(L"Sửa danh sách từ riêng: từ không báo lỗi và cách sửa của bạn.", L"Edit your own list: accepted words and your own corrections."));
         button(T(L"Đóng", L"Close"), IDCANCEL, 556, 450, 68);
@@ -281,10 +294,19 @@ private:
                 std::wstring s;
                 if (!getClipboardText(hwnd_, s)) return warn(T(L"Clipboard không có chữ.", L"There is no text on the clipboard."));
                 rows_.clear();
+                from_ = nullptr;
+                SetWindowTextW(item(kCopy), T(L"Chép văn bản", L"Copy text"));
                 SetWindowTextW(item(kText), s.c_str());
                 return check();
             }
             case kCopy:
+                if (from_) {
+                    const std::wstring s = text(kText);
+                    const HWND from = from_;
+                    const auto paste = actions_.pasteBack;
+                    close();
+                    return paste(from, s);
+                }
                 if (!setClipboardText(hwnd_, text(kText)))
                     warn(T(L"Không mở được clipboard, hãy thử lại.", L"Could not open the clipboard, try again."));
                 return;
@@ -301,12 +323,14 @@ private:
     bool ai_ = false, busy_ = false;
     std::shared_ptr<AiJob> job_;
     int provider_ = 0;            // hãng mà job_ đang hỏi
+    HWND from_ = nullptr;         // cửa sổ có đoạn đang soát
 };
 SpellWindow* SpellWindow::current = nullptr;
 
 }  // namespace
 
-void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, SpellActions actions) {
-    if (SpellWindow::current) return SpellWindow::current->front();
-    (new SpellWindow(speller, std::move(actions)))->open(instance, T(L"Kiểm tra chính tả", L"Spelling check"), 640, 494);
+void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, SpellActions actions, const std::wstring& text, HWND from) {
+    if (SpellWindow::current) SpellWindow::current->front();
+    else (new SpellWindow(speller, std::move(actions)))->open(instance, T(L"Kiểm tra chính tả", L"Spelling check"), 640, 494);
+    if (!text.empty() && SpellWindow::current) SpellWindow::current->take(text, from);
 }
