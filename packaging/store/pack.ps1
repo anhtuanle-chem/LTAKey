@@ -3,14 +3,16 @@
 # Để trống bốn giá trị đầu thì ra bản thử. Bản gửi Store phải dùng đúng giá trị ở Partner Center > Product identity.
 param([string]$Name = 'LTA.LTAKey.Thu', [string]$Publisher = 'CN=letuananh', [string]$PublisherName = 'LTA',
       [string]$Title = 'LTAKey (bản thử)',
-      [string]$Exe)   # mặc định là bản vừa build
+      [string]$Exe,   # mặc định là bản vừa build
+      [string]$Out)   # mặc định build\store; bản gửi Store để riêng, vì bản thử chạy thẳng từ thư mục goi
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1
 if (-not $sdk) { throw 'Chưa có Windows SDK.' }
 $makepri = Join-Path $sdk.DirectoryName 'makepri.exe'
 $version = [regex]::Match((Get-Content "$root\CMakeLists.txt" -Raw), 'project\(LTAKey VERSION ([\d.]+)').Groups[1].Value
-$out = "$root\build\store"; $stage = "$out\goi"
+if (-not $Out) { $Out = "$root\build\store" }
+$stage = "$out\goi"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory "$stage\giay-phep" -Force | Out-Null
 # Bản Store không có IME, nên không kèm DLL IME

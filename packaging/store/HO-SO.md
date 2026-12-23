@@ -4,11 +4,11 @@ Mỗi khối dưới đây để chép vào đúng ô trong Partner Center. Gi�
 
 ## 1. Đóng gói
 
-Lấy ba giá trị ở Partner Center > ứng dụng LTAKey > Product identity, rồi chạy sau khi build:
+Giá trị lấy ở Partner Center > ứng dụng LTAKey > Product identity (Store ID `9PMGLMRKJCQ7`). Chạy sau khi build:
 
-    powershell -ExecutionPolicy Bypass -File packaging\store\pack.ps1 -Name "<Package/Identity/Name>" -Publisher "<Package/Identity/Publisher>" -PublisherName "<PublisherDisplayName>" -Title "LTAKey"
+    powershell -ExecutionPolicy Bypass -File packaging\store\pack.ps1 -Name "LTAKey.LTAKey" -Publisher "CN=546275BC-4B05-427D-959A-091E98B441F5" -PublisherName "LTAKey" -Title "LTAKey" -Out "$PWD\build\store-chinh-thuc"
 
-File cần tải lên: `build\store\LTAKey-<phiên bản>.msix`. Không cần ký, Microsoft ký lại. Quét virus file này trước khi gửi.
+File cần tải lên: `build\store-chinh-thuc\LTAKey-<phiên bản>.msix`. Không cần ký, Microsoft ký lại. Quét virus file này trước khi gửi. Chạy không kèm tham số thì ra bản thử trong `build\store`.
 
 ## 2. Properties
 
