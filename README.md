@@ -33,7 +33,7 @@ Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "N�
     powershell -ExecutionPolicy Bypass -File .\package.ps1
 
 Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
-Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.7.1`,
+Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.7.2`,
 và đính kèm `LTAKey-<phiên bản>-setup.exe`. LTAKey so tag của bản phát hành mới nhất với bản đang chạy, và khi người dùng bấm
 "Cập nhật ngay" thì tải đúng file đó, kiểm tra SHA-256 do GitHub công bố cùng chứng chỉ ký (`LTAKEY_SIGNER` trong
 `app/update_check.cpp`), rồi chạy với `/SILENT /RELAUNCH`. Đổi chứng chỉ thì phải đổi mã này trong một bản ký bằng chứng chỉ cũ trước.

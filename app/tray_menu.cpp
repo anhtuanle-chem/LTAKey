@@ -3,7 +3,6 @@
 #include <commctrl.h>
 #include <oleacc.h>
 
-#include <algorithm>
 #include <deque>
 
 #include "theme.h"
@@ -43,8 +42,8 @@ void measure(MEASUREITEMSTRUCT& m) {
     if (!r.value.empty()) w += g_style.px(kGap) + widthOf(dc, g_style.font, r.value);
     if (!r.rows.empty()) w += g_style.px(kArrow);
     ReleaseDC(nullptr, dc);
-    // Windows cộng thêm chỗ cho dấu tích của nó, ở đây không dùng tới
-    m.itemWidth = (std::max)(0, w - GetSystemMetrics(SM_CXMENUCHECK));
+    // Windows còn cộng thêm chỗ cho dấu tích của nó, nhưng không theo mức phóng màn hình. Đừng trừ đi, kẻo thiếu chỗ cho chữ cuối
+    m.itemWidth = w;
     m.itemHeight = g_style.px(30);
 }
 
