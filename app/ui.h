@@ -38,6 +38,7 @@ protected:
     virtual void listKey(int) {}                           // phím bấm trong LISTBOX
     virtual void posted(WPARAM, LPARAM) {}                 // kết quả từ luồng khác, gửi bằng kPosted
     virtual void recordingKey(bool) {}                     // bắt đầu, kết thúc chờ bấm phím tắt mới
+    virtual void help() {}                                 // bấm F1
 
     HWND add(const wchar_t* cls, const wchar_t* text, DWORD style, int id, int x, int y, int w, int h,
              DWORD exStyle = 0);
@@ -47,6 +48,9 @@ protected:
     HWND combo(int id, int x, int y, int w, int h = 28);
     void fitCombo(HWND combo, int height);
     void hint(HWND edit, const wchar_t* text);   // chữ mờ khi ô nhập còn trống
+    // Lời giải thích hiện khi để chuột trên ô này một lúc
+    void tip(HWND control, const wchar_t* text);
+    void tip(int id, const wchar_t* text) { tip(item(id), text); }
     HWND toggle(const wchar_t* text, int id, int x, int y, int w, int h);   // cả hàng bấm được, công tắc ở mép phải
     // Các nút chọn một: chữ liền nhau, hoặc ô màu. first: mở đầu một nhóm
     HWND segment(const wchar_t* text, int id, int x, int y, int w, int h, bool first);
@@ -91,6 +95,7 @@ private:
     static LRESULT CALLBACK comboProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
     static LRESULT CALLBACK listProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
     std::vector<Card> cards_;
+    HWND tips_ = nullptr;
     struct KeyBox { int code; bool single, recording; ChordTracker chord; };
     std::map<int, KeyBox> keys_;
     int zoom_ = 100;

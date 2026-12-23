@@ -1,12 +1,13 @@
 # LTAKey
 
 Bộ gõ tiếng Việt cho Windows: 7 kiểu gõ (có kiểu tự định nghĩa), 17 bảng mã, gõ tắt, cài đặt
-riêng theo ứng dụng, chuyển mã và kiểm tra chính tả.
+riêng theo ứng dụng, chuyển mã và kiểm tra chính tả (trên máy hoặc bằng AI). Có hướng dẫn và giải thích ngay trong ứng dụng.
 Dùng engine `ukengine` của UniKey, tác giả Phạm Kim Long.
 
 **English:** LTAKey is a free, open-source Vietnamese keyboard for Windows 10/11 (64-bit). It offers Telex, VNI, VIQR and
 custom input methods, 17 character sets, text macros, per-app settings, charset conversion and spelling checks. It works
-as a keyboard hook or as a Windows IME, and does not record or send what you type.
+as a keyboard hook or as a Windows IME, and does not record or send what you type. An optional AI check, using your own
+Anthropic API key, sends only the text you submit to it.
 
 ## Chữ ký và quyền riêng tư
 
@@ -32,7 +33,7 @@ Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "Ph
     powershell -ExecutionPolicy Bypass -File .\package.ps1
 
 Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
-Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.3.5`:
+Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.4.0`:
 nút "Kiểm tra cập nhật" trong mục "Thông tin" so tag của bản phát hành mới nhất với bản đang chạy.
 Muốn gói có chữ ký thì chạy `create-cert.ps1` một lần trước.
 
@@ -67,11 +68,17 @@ Quy tắc có thể kèm tiêu đề cửa sổ, ví dụ `chrome.exe "*Google D
 Dựa trên luật cấu tạo âm tiết, danh sách lỗi thường gặp trong `engine/spelling.cpp` và danh sách từ của
 Hồ Ngọc Đức (`third_party/wordlist`). Không hiểu ngữ cảnh. Thêm từ riêng trong `chinhta.txt`, mỗi dòng `sai = đúng`.
 
+**Bằng AI** (tuỳ chọn): Công cụ > AI kiểm tra chính tả, nhập API key của Anthropic rồi chọn model Claude. Tìm được cả lỗi theo
+ngữ cảnh như "dành/giành". Chỉ gửi văn bản trong cửa sổ kiểm tra khi bấm "Kiểm tra bằng AI"; phí tính vào tài khoản API của bạn.
+Key được mã hoá bằng DPAPI trong `ai.ini`. Câu hỏi và cách đọc trả lời ở `engine/ai_spelling.cpp`, phần gọi mạng ở `app/ai_check.cpp`.
+Với Opus và Sonnet, yêu cầu bật `fallbacks`: khi model từ chối thì Anthropic tự chuyển sang model dự phòng.
+
 ## Cấu trúc
 
 - `third_party/ukengine/`: engine của UniKey, đã chỉnh để build bằng MSVC
 - `third_party/wordlist/`: danh sách từ tiếng Việt
 - `engine/`: lớp nối với ukengine và gõ tắt, không phụ thuộc Windows
+- `app/guide_window.cpp`: hướng dẫn trong ứng dụng; ví dụ gõ trong đó được kiểm tra ở `tests/test_main.cpp`
 - `app/`: hook bàn phím (`main`), gửi phím (`output`), khay (`tray`), các cửa sổ
 - `ime/`: DLL cho cơ chế IME (Text Services Framework)
 - `tests/`: test cho engine và cho DLL IME
@@ -79,7 +86,7 @@ Hồ Ngọc Đức (`third_party/wordlist`). Không hiểu ngữ cảnh. Thêm t
 
 ## Chưa có
 
-Tự kiểm tra cập nhật, bảng mã VNU, chuyển mã file RTF.
+Tự tải và cài bản mới, bảng mã VNU, chuyển mã file RTF.
 
 ## Giấy phép
 

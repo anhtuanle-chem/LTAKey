@@ -210,6 +210,7 @@ begin
       Exec(ExpandConstant('{app}\LTAKey.exe'), '--remove-ime', '', SW_SHOW, ewWaitUntilTerminated, Code);
     if MsgBox('Xoá luôn cài đặt, bảng gõ tắt và từ riêng của bạn?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then begin
       DeleteFile(ExpandConstant('{app}\settings.ini'));
+      DeleteFile(ExpandConstant('{app}\ai.ini'));
       DeleteFile(ExpandConstant('{app}\macro.txt'));
       DeleteFile(ExpandConstant('{app}\apps.txt'));
       DeleteFile(ExpandConstant('{app}\keymap.txt'));

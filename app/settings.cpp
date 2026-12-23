@@ -52,6 +52,7 @@ const Field kFields[] = {
     {L"F4Charset", &Settings::f4Charset, kCharsetCount - 1},
     {L"StartVietnamese", &Settings::startVietnamese, 1},
     {L"RunAsAdmin", &Settings::runAsAdmin, 1},
+    {L"AutoUpdateCheck", &Settings::autoUpdateCheck, 1},
     {L"ShowSettingsOnStart", &Settings::showSettingsOnStart, 1},
     {L"Sound", &Settings::sound, 1},
     {L"Notify", &Settings::notify, 1},

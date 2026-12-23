@@ -13,6 +13,7 @@
 #include "composer.h"
 #include "convert_window.h"
 #include "chord.h"
+#include "guide_window.h"
 #include "hotkey.h"
 #include "ime_control.h"
 #include "inline_text.h"
@@ -25,15 +26,18 @@
 #include "tray.h"
 #include "theme.h"
 #include "ui.h"
+#include "update_check.h"
+#include "version.h"
 
 namespace {
 
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_SHOW_SETTINGS = WM_APP + 2;
 constexpr UINT WM_SPELL_HINT = WM_APP + 3;
+constexpr UINT WM_UPDATE_REPLY = WM_APP + 4;
 constexpr int kHotkeyToggle = 1, kHotkeyMechanism = 2, kHotkeyFn = 20;   // kHotkeyFn + i: phím F(i+1)
-constexpr UINT_PTR kGameTimer = 1;
-enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps, kMenuUpdateIme,
+constexpr UINT_PTR kGameTimer = 1, kUpdateTimer = 3;
+enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps, kMenuUpdateIme, kMenuGuide, kMenuNewVersion,
                    kMenuCharset = 100, kMenuMethod = 200, kMenuTone = 300 };
 
 HWND g_window;
@@ -58,6 +62,7 @@ AppRule g_rule;                 // quy tắc đang áp dụng
 HWINEVENTHOOK g_titleWatch;
 DWORD g_titleProcess = 0;
 UINT g_taskbarCreated;
+std::uint32_t g_newVersion = 0;   // bản mới đã thấy trên GitHub, 0: chưa thấy
 
 void foregroundChanged(HWND window);
 
@@ -544,7 +549,20 @@ void editWords() {
                    });
 }
 
-void checkSpelling() { showSpellWindow(g_instance, g_speller, editWords); }
+std::wstring ignoreWord(const std::wstring& word) {
+    if (textEditorOpen())   // cửa sổ đó sẽ ghi đè lúc lưu
+        return T(L"Hãy đóng cửa sổ sửa danh sách đang mở trước.", L"Close the open list editor first.");
+    if (word.find_first_of(L"=\r\n") != std::wstring::npos) return T(L"Không thêm được cụm từ này.", L"This phrase cannot be added.");
+    const std::wstring path = dataPath(L"chinhta.txt");
+    std::wstring text = readText(path);
+    if (!text.empty() && text.back() != L'\n') text += L"\r\n";
+    text += word + L" = " + word + L"\r\n";
+    if (!writeText(path, text)) return writeError();
+    if (const int bad = g_speller.setUserWords(to16(text))) return badLineError(bad);
+    return {};
+}
+
+void checkSpelling() { showSpellWindow(g_instance, g_speller, {editWords, ignoreWord}); }
 
 void editKeyMap() {
     std::wstring text = readText(dataPath(L"keymap.txt"));
@@ -714,6 +732,19 @@ void updateGameTimer() {
     else KillTimer(g_window, kGameTimer);
 }
 
+// Lần đầu sau một phút, để máy vừa bật kịp có mạng; sau đó 6 giờ một lần
+void updateVersionTimer(UINT delay = 60 * 1000) {
+    if (g_settings.autoUpdateCheck) SetTimer(g_window, kUpdateTimer, delay, nullptr);
+    else KillTimer(g_window, kUpdateTimer);
+}
+
+void versionReply(UpdateStatus status, std::uint32_t version) {
+    if (status != UpdateStatus::Found || version <= parseVersion(LTAKEY_VERSION) || version == g_newVersion) return;
+    g_newVersion = version;
+    showTextPopup(g_instance, T(L"Có LTAKey ", L"LTAKey ") + versionText(version) + T(L". Bấm vào đây để mở trang tải về.", L" is available. Click here to open the download page."),
+                  RGB(0x20, 0x70, 0x40), g_settings.popupPosition, g_window, kMenuNewVersion);
+}
+
 std::wstring saveSettingsForm(const Settings& s, bool autostart) {
     if (s.hotkey != g_settings.hotkey || s.mechanismKey != g_settings.mechanismKey) {
         // Nhả cả hai trước, vì người dùng có thể đổi chỗ hai phím cho nhau
@@ -741,6 +772,7 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
     setEnglishUi(g_settings.englishUi);
     std::wstring imeError = applyMechanism();
     updateGameTimer();
+    updateVersionTimer();
     std::wstring failed = registerFnKeys(g_settings);
     if (!saveSettings(g_settings)) return writeError();
     if (!imeError.empty()) return imeError;
@@ -801,7 +833,10 @@ void showMenu() {
     AppendMenuW(menu, MF_STRING, kMenuApps, T(L"Theo ứng dụng...", L"Per-app settings..."));
     AppendMenuW(menu, MF_STRING, kMenuSpelling, T(L"Kiểm tra chính tả...", L"Spelling check..."));
     AppendMenuW(menu, MF_STRING, kMenuConverter, T(L"Chuyển mã...", L"Converter..."));
+    AppendMenuW(menu, MF_STRING, kMenuGuide, T(L"Hướng dẫn...", L"Guide..."));
     AppendMenuW(menu, MF_STRING, kMenuSettings, T(L"Cài đặt...", L"Settings..."));
+    if (g_newVersion)
+        AppendMenuW(menu, MF_STRING, kMenuNewVersion, (T(L"Tải LTAKey ", L"Get LTAKey ") + versionText(g_newVersion) + L"...").c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuExit, T(L"Thoát", L"Quit"));
     POINT p;
@@ -830,6 +865,8 @@ void menuCommand(UINT id) {
         case kMenuSpelling: return checkSpelling();
         case kMenuMacros: return editMacros();
         case kMenuConverter: return openConverter();
+        case kMenuGuide: return showGuide(Guide::Start);
+        case kMenuNewVersion: return openReleasesPage();
         case kMenuExit: DestroyWindow(g_window); return;
     }
 }
@@ -851,6 +888,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_TIMER:
             if (wParam == kClipboardTimer) restoreClipboard(hwnd);
+            if (wParam == kUpdateTimer) {
+                updateVersionTimer(6 * 60 * 60 * 1000);
+                startUpdateCheck(hwnd, WM_UPDATE_REPLY);
+            }
             if (wParam == kGameTimer) {
                 QUERY_USER_NOTIFICATION_STATE state;
                 g_gameRunning = SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN;
@@ -860,6 +901,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_SETTINGCHANGE:   // menu ở khay theo nền sáng/tối của Windows
             if (lParam && !wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet")) reloadTheme();
             break;
+        case WM_UPDATE_REPLY:
+            versionReply(static_cast<UpdateStatus>(wParam), static_cast<std::uint32_t>(lParam));
+            return 0;
         case WM_SPELL_HINT:
             showTextPopup(g_instance, g_hint, RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition);
             return 0;
@@ -1010,6 +1054,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     registerKey(kHotkeyMechanism, g_settings.mechanismKey);
     registerFnKeys(g_settings);
     updateGameTimer();
+    updateVersionTimer();
     if (g_settings.showSettingsOnStart && !byWindows) openSettings();
 
     MSG msg;

@@ -4,10 +4,12 @@
 #include <random>
 #include <sstream>
 
+#include "ai_spelling.h"
 #include "app_rules.h"
 #include "chord.h"
 #include "composer.h"
 #include "inline_text.h"
+#include "json.h"
 #include "spelling.h"
 #include "version.h"
 
@@ -71,6 +73,86 @@ void testVersion() {
     expect(releaseVersion("{\"body\":\"x \\\"tag_name\\\": \\\"v9.9.9\\\"\",\"tag_name\" : \"v1.4.0\"}") == parseVersion("1.4.0"), "tag_name");
     for (const char* bad : {"", "{}", "{\"tag_name\"", "{\"tag_name\":", "{\"tag_name\":null}", "{\"tag_name\":\"v1.4.0", "{\"tag_name\":\"nightly\"}"})
         expect(!releaseVersion(bad), bad);
+}
+
+void testJson() {
+    json::Value v;
+    expect(json::parse(" {\"a\":[1,-2.5e1,true,null],\"b\":{\"c\":\"x\\n\\\"\\u1EC7\\ud83d\\ude00\"}} ", v), "json hop le");
+    expect(v["a"].items.size() == 4 && v["a"].items[1].number == -25 && v["a"].items[2].boolean, "json mang");
+    expect(v["b"]["c"].text == "x\n\"\xE1\xBB\x87\xF0\x9F\x98\x80" && v["khong"]["co"].type == json::Value::Null, "json chuoi");
+    for (const char* bad : {"", "{", "[1,]", "{\"a\"}", "{\"a\":1,}", "\"\\x\"", "\"\\ud83d\"", "\"\\ude00\"", "\"a", "tru", "1 2", "--1", "{\"a\":1}x", "\"a\nb\""})
+        expect(!json::parse(bad, v), bad);
+    expect(!json::parse(std::string(5000, '['), v), "json long qua sau");
+    const std::string odd = "a\"\\\n\t\x01\xE1\xBB\x87";
+    expect(json::parse(json::quote(odd), v) && v.text == odd, "json quote");
+}
+
+void testAiSpelling() {
+    using namespace vk;
+    const std::u16string text = u"Tôi giành thời gian.\r\nTôi dành giải \"nhất\"";
+    json::Value v;
+    expect(json::parse(aiRequest(text, "claude-opus-5-6", false, false), v), "yeu cau la json");
+    expect(v["model"].text == "claude-opus-5-6" && v["max_tokens"].number == 16000 && v["fallbacks"].text == "default" &&
+               v["output_config"]["format"]["schema"]["properties"]["mistakes"]["type"].text == "array", "noi dung yeu cau");
+    expect(v["messages"].items[0]["content"].text == "<text>\n" + utf8(u"Tôi giành thời gian.\nTôi dành giải \"nhất\"") + "\n</text>", "van ban gui di");
+    expect(json::parse(aiRequest(text, "claude-haiku-5-5", true, true), v) && v["fallbacks"].type == json::Value::Null, "haiku khong co fallback");
+
+    auto answer = [](const std::string& stop, const std::string& inner) {
+        return "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":" + json::quote(inner) +
+               "}],\"stop_reason\":\"" + stop + "\",\"usage\":{\"input_tokens\":100,\"output_tokens\":23}}";
+    };
+    const std::string good = "{\"mistakes\":[{\"before\":\"" + utf8(u"Tôi ") + "\",\"wrong\":\"" + utf8(u"giành") + "\",\"right\":\"" + utf8(u"dành") +
+        "\",\"reason\":\"r\"},{\"before\":\"" + utf8(u"Tôi ") + "\",\"wrong\":\"" + utf8(u"dành") + "\",\"right\":\"" + utf8(u"giành") +
+        "\",\"reason\":\"r\"},{\"before\":\"\",\"wrong\":\"x\",\"right\":\"x\",\"reason\":\"\"}]}";
+    AiReply r = readAiReply(200, answer("end_turn", good));
+    expect(r.status == AiStatus::Ok && r.fixes.size() == 2 && r.tokens == 123, "doc cau tra loi");
+    const auto found = locateFixes(text, r.fixes);
+    expect(found.size() == 2 && text.substr(found[0].pos, 5) == u"giành" && text.substr(found[1].pos, 4) == u"dành", "vi tri loi");
+    expect(readAiReply(200, answer("end_turn", "{\"mistakes\":[]}")).status == AiStatus::Ok, "khong co loi");
+    expect(readAiReply(200, answer("end_turn", "abc")).status == AiStatus::Unreadable, "tra loi hong");
+    expect(readAiReply(200, answer("schema_enforcement_failed", good)).status == AiStatus::Unreadable, "sai dang");
+    expect(readAiReply(200, answer("refusal", good)).status == AiStatus::Refused, "tu choi");
+    expect(readAiReply(200, answer("max_tokens", good)).status == AiStatus::TooLong, "qua dai");
+    expect(readAiReply(200, "<html>").status == AiStatus::Unreadable, "khong phai json");
+    const std::string error = "{\"type\":\"error\",\"error\":{\"type\":\"x\",\"message\":\"loi\"}}";
+    const std::pair<int, AiStatus> codes[] = {{0, AiStatus::NoConnection}, {400, AiStatus::Other}, {401, AiStatus::BadKey}, {402, AiStatus::NoMoney},
+        {403, AiStatus::NotAllowed}, {404, AiStatus::NoModel}, {413, AiStatus::TooLong}, {429, AiStatus::TooMany}, {500, AiStatus::Busy}, {529, AiStatus::Busy}};
+    for (const auto& [code, status] : codes)
+        expect(readAiReply(code, error).status == status && (!code || readAiReply(code, error).detail == u"loi"), "ma loi http");
+
+    auto at = [](const std::u16string& s, std::vector<AiFix> f) {
+        std::string o;
+        for (const FoundFix& x : locateFixes(s, f)) o += std::to_string(x.pos) + "/" + std::to_string(x.fix) + " ";
+        return o;
+    };
+    expect(at(u"cơm cơ cơm", {{u"", u"cơ", u"cớ", u""}}) == "4/0 ", "khong an vao giua chu");
+    expect(at(u"xa xa xa", {{u"sai", u"xa", u"sa", u""}}).empty(), "khong chac thi bo");
+    expect(at(u"a xa b xa", {{u"b ", u"xa", u"sa", u""}, {u"a ", u"xa", u"sa", u""}}) == "2/1 7/0 ", "tra loi khong theo thu tu");
+    expect(at(u"đi xa xa", {{u"đi ", u"xa xa", u"x", u""}, {u"đi ", u"xa", u"y", u""}}) == "3/0 ", "khong chong len nhau");
+    expect(at(u"ko biết, ko hiểu", {{u"", u"ko", u"không", u""}, {u"biết, ", u"ko", u"không", u""}}) == "0/0 9/1 ", "hai cho giong nhau");
+
+    Speller s;
+    expect(!s.setUserWords(u"Đăk = Đăk\nko = không") && s.accepts(u"đăk") && s.accepts(u" ĐĂK ") && !s.accepts(u"ko") && !s.accepts(u"abc"), "tu nguoi dung chap nhan");
+}
+
+// Các ví dụ trong app/guide_window.cpp phải gõ ra đúng như đã viết
+void testGuide() {
+    using M = vk::InputMethod;
+    std::istringstream macros("vn||Vi\xE1\xBB\x87t Nam\n");
+    vk::Composer c;
+    c.loadMacros(macros);
+    const struct { M method; const char* keys; const char16_t* want; } examples[] = {
+        {M::Telex, "tieengs Vieetj", u"tiếng Việt"}, {M::Telex, "dduwowngf", u"đường"}, {M::Telex, "dduowngf", u"đường"}, {M::Telex, "w", u"ư"},
+        {M::Telex, "aw ow uw aa ee oo", u"ă ơ ư â ê ô"}, {M::Telex, "tess", u"tes"}, {M::Telex, "tesz", u"te"}, {M::Telex, "tiengse", u"tiếng"},
+        {M::Telex, "[ ]", u"[ ]"}, {M::Telex, "vn ", u"Việt Nam "}, {M::TelexBrackets, "[ ]", u"ơ ư"}, {M::SimpleTelex, "w", u"w"},
+        {M::Vni, "d9u7o7ng2", u"đường"}, {M::Vni, "a6 o7 a8 d9 a1 a2 a3 a4 a5 a10", u"â ơ ă đ á à ả ã ạ a"},
+        {M::Viqr, "a^ o+ a( dd a' a` a? a~ a.", u"â ơ ă đ á à ả ã ạ"},
+        {M::TelexVni, "tieengs", u"tiếng"}, {M::TelexVni, "tie6ng1", u"tiếng"},
+    };
+    for (const auto& e : examples) {
+        c.engine.setMethod(e.method);
+        check(c, e.keys, e.want);
+    }
 }
 
 void testAppRules() {
@@ -317,6 +399,13 @@ void testSpelling() {
             std::printf("  tu dien bao [%s] -> [%s]\n", utf8(std::u16string(text).substr(i.pos, i.length)).c_str(), utf8(i.suggestion).c_str());
     expect(d.checkTail(u"học kỷ thuật ", wrong, right) && right == u"kỹ thuật", "nhac theo tu dien");
     expect(!d.checkTail(u"học kỹ thuật ", wrong, right), "khong nhac tu dung");
+    for (const std::u16string text : {u"kỷ thuật mới", u"mùa suân", u"KỶ THUẬT", u"buổi sán", u"ko biết"}) {   // nút "Bỏ qua từ này"
+        d.setUserWords({});
+        const auto found = d.check(text);
+        if (found.empty()) continue;
+        const std::u16string word = text.substr(found[0].pos, found[0].length);
+        expect(!d.setUserWords(word + u" = " + word) && d.accepts(word) && d.check(text).empty(), "bo qua tu nay");
+    }
 }
 
 }  // namespace
@@ -326,6 +415,9 @@ int main() {
     testInline();
     testAppRules();
     testVersion();
+    testJson();
+    testAiSpelling();
+    testGuide();
     testMacroExtras();
     testNewOptions();
     vk::Composer c;

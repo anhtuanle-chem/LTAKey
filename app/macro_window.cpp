@@ -66,16 +66,20 @@ private:
         label(T(L"Thay thế", L"Replace"), kLeft, 10, kColumn - 12);
         label(T(L"Bằng", L"With"), kLeft + kColumn, 10, 200);
         const DWORD edit = WS_TABSTOP | ES_AUTOHSCROLL;
-        add(L"EDIT", L"", edit, kShort, kLeft, 32, kColumn - 8, 30, WS_EX_CLIENTEDGE);
+        tip(add(L"EDIT", L"", edit, kShort, kLeft, 32, kColumn - 8, 30, WS_EX_CLIENTEDGE),
+            T(L"Từ tắt bạn sẽ gõ, ví dụ vn.", L"The short form you will type, for example vn."));
         SendMessageW(add(L"EDIT", L"", edit, kContent, kLeft + kColumn, 32, kWidth - kColumn - 176, 30, WS_EX_CLIENTEDGE),
                      EM_SETLIMITTEXT, 0, 0);
+        tip(kContent, T(L"Nội dung hiện ra. %dd/MM/yyyy% là ngày hôm nay, %HH:mm% là giờ, một dấu | là chỗ đặt con trỏ.",
+                        L"The text that appears. %dd/MM/yyyy% is today's date, %HH:mm% the time, and one | sets the cursor."));
         button(T(L"Thêm", L"Add"), kAdd, kLeft + kWidth - 168, 32, 80, false, 30);
         button(T(L"Xoá", L"Remove"), kRemove, kLeft + kWidth - 80, 32, 80, false, 30);
         HWND list = add(L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS |
                         LBS_NOINTEGRALHEIGHT | LBS_WANTKEYBOARDINPUT, kList, kLeft, 72, kWidth, 256, WS_EX_CLIENTEDGE);
         SendMessageW(list, LB_SETITEMHEIGHT, 0, px(30));
         add(L"STATIC", L"", SS_NOPREFIX, kCount, kLeft, 336, kWidth, 20);
-        button(T(L"Tải từ file...", L"Load from file..."), kImport, kLeft, 364, 120);
+        tip(button(T(L"Tải từ file...", L"Load from file..."), kImport, kLeft, 364, 120),
+            T(L"Đọc bảng gõ tắt từ một file khác, ví dụ file macro của UniKey.", L"Reads macros from another file, such as a UniKey macro file."));
         button(T(L"Lưu", L"Save"), IDOK, kLeft + kWidth - 192, 364, 92, true);
         button(T(L"Huỷ", L"Cancel"), IDCANCEL, kLeft + kWidth - 92, 364, 92);
         fill(-1);

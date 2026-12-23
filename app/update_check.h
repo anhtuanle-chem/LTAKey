@@ -1,4 +1,4 @@
-// Hỏi GitHub phiên bản mới nhất. Chỉ chạy khi người dùng bấm nút, không tự tải hay tự cài gì.
+// Hỏi GitHub phiên bản mới nhất. Chỉ chạy khi người dùng bấm nút hoặc đã bật tự kiểm tra, không tự tải hay tự cài gì.
 #pragma once
 #include <windows.h>
 

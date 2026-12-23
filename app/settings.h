@@ -28,6 +28,7 @@ struct Settings {
     int f4Charset = 3;
     // Hệ thống
     int startVietnamese = 1, runAsAdmin = 0;
+    int autoUpdateCheck = 0;       // tự hỏi GitHub có bản mới không, chỉ báo
     int showSettingsOnStart = 1;   // chỉ khi người dùng tự mở, không phải khi Windows tự mở
     int sound = 0, notify = 1, popup = 1, popupPosition = 0;
     int englishUi = 0;

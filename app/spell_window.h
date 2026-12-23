@@ -3,7 +3,14 @@
 #include <windows.h>
 
 #include <functional>
+#include <string>
 
 #include "spelling.h"
 
-void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, std::function<void()> editWords);
+struct SpellActions {
+    std::function<void()> editWords;
+    // Không báo lỗi từ này nữa. Trả về câu báo lỗi, rỗng nếu đã lưu.
+    std::function<std::wstring(const std::wstring& word)> ignoreWord;
+};
+
+void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, SpellActions actions);

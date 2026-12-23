@@ -316,6 +316,11 @@ int Speller::setUserWords(const std::u16string& text) {
     return 0;
 }
 
+bool Speller::accepts(const std::u16string& phrase) const {
+    const auto it = user_.find(lower(trim(phrase)));
+    return it != user_.end() && lower(it->second) == it->first;
+}
+
 const std::u16string* Speller::find(const std::u16string& phrase) const {
     auto it = user_.find(phrase);
     if (it != user_.end()) return &it->second;

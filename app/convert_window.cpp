@@ -115,12 +115,15 @@ private:
         label(T(L"Từ bảng mã", L"From"), 16, 18, 80);
         combo(kFrom, 100, 14, 200);
         label(T(L"sang", L"to"), 346, 18, 34);
-        button(L"\u21C4", kSwap, 306, 14, 34);
+        tip(button(L"\u21C4", kSwap, 306, 14, 34), T(L"Đổi chỗ hai bảng mã.", L"Swaps the two charsets."));
         combo(kTo, 384, 14, 200);
         for (int i = 0; i < kCharsetCount; ++i) {
             addItem(kFrom, kCharsets[i]);
             addItem(kTo, kCharsets[i]);
         }
+        tip(kFrom, T(L"Bảng mã của văn bản gốc. Chữ dùng font .VnTime là TCVN3, font VNI-Times là VNI Windows.",
+                     L"Charset of the source. Text in .VnTime fonts is TCVN3, in VNI-Times it is VNI Windows."));
+        tip(kTo, T(L"Bảng mã muốn đổi sang, thường là Unicode.", L"The charset you want, usually Unicode."));
         select(kFrom, from_);
         select(kTo, to_);
 
@@ -134,6 +137,7 @@ private:
             addItem(kCase, c);
         select(kCase, 0);
         check(T(L"Bỏ dấu tiếng Việt", L"Remove diacritics"), kPlain, 318, 217, 170);
+        tip(kPlain, T(L"Ví dụ \"Tiếng Việt\" thành \"Tieng Viet\".", L"For example \"Tiếng Việt\" becomes \"Tieng Viet\"."));
         label(T(L"Kết quả", L"Result"), 16, 254, 200);
         label(T(L"Đặt dấu", L"Tones"), 318, 250, 62);
         combo(kTone, 384, 246, 200);
@@ -143,8 +147,10 @@ private:
         select(kTone, 0);
         SendMessageW(add(L"EDIT", L"", edit | ES_READONLY, kOutput, 16, 280, 568, 126, WS_EX_CLIENTEDGE),
                      EM_SETLIMITTEXT, 0, 0);
-        button(T(L"Chuyển clipboard", L"Convert clipboard"), kClipboard, 16, 418, 132);
-        button(T(L"Chuyển file...", L"Convert file..."), kFile, 156, 418, 112);
+        tip(button(T(L"Chuyển clipboard", L"Convert clipboard"), kClipboard, 16, 418, 132),
+            T(L"Đổi ngay chữ đang có trong clipboard, sau đó chỉ cần dán ra.", L"Converts the text on the clipboard, ready to paste."));
+        tip(button(T(L"Chuyển file...", L"Convert file..."), kFile, 156, 418, 112),
+            T(L"Chuyển cả một file văn bản .txt.", L"Converts a whole .txt file."));
         button(T(L"Chuyển", L"Convert"), kConvert, 280, 418, 92, true);
         button(T(L"Chép kết quả", L"Copy result"), kCopy, 380, 418, 104);
         button(T(L"Đóng", L"Close"), IDCANCEL, 492, 418, 92);

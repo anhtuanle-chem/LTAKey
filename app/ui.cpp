@@ -31,6 +31,31 @@ bool isClass(HWND h, const wchar_t* name) {
 
 bool showsFocus(HWND h) { return GetFocus() == h && !(SendMessageW(h, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS); }
 
+// Ô nhập của Windows coi chữ có dấu là chỗ ngắt nên xuống dòng giữa từ ("kh|ác"). Ở đây chỉ ngắt ở khoảng trắng.
+bool g_doubleClick = false;   // Ctrl+mũi tên trái phải lùi sang từ trước, còn bấm đúp vào chữ đầu thì giữ nguyên từ đó
+
+int CALLBACK breakAtSpaces(LPWSTR s, int i, int length, int code) {
+    auto space = [&](int k) { return s[k] == L' ' || s[k] == L'\t' || s[k] == L'\r' || s[k] == L'\n'; };
+    if (code == WB_ISDELIMITER) return i < length && space(i);
+    if (code == WB_LEFT) {
+        if (g_doubleClick && i < length && !space(i) && (i == 0 || space(i - 1))) return i;
+        while (i > 0 && space(i - 1)) --i;
+        while (i > 0 && !space(i - 1)) --i;
+    } else {
+        while (i < length && !space(i)) ++i;
+        while (i < length && space(i)) ++i;
+    }
+    return i;
+}
+
+LRESULT CALLBACK wordProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(h, wordProc, id);
+    g_doubleClick = msg == WM_LBUTTONDBLCLK;
+    const LRESULT result = DefSubclassProc(h, msg, w, l);
+    g_doubleClick = false;
+    return result;
+}
+
 RECT inset(RECT r, int x, int y) { InflateRect(&r, -x, -y); return r; }
 }  // namespace
 
@@ -170,6 +195,10 @@ HWND Dialog::add(const wchar_t* cls, const wchar_t* text, DWORD style, int id, i
                              nullptr);
     SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
     if (framed) cards_.push_back({frame, 1, 0, -1, c});
+    if (!lstrcmpiW(cls, L"EDIT") && (style & ES_MULTILINE)) {
+        SetWindowSubclass(c, wordProc, 2, 0);
+        SendMessageW(c, EM_SETWORDBREAKPROC, 0, reinterpret_cast<LPARAM>(static_cast<EDITWORDBREAKPROCW>(breakAtSpaces)));
+    }
     return c;
 }
 
@@ -218,6 +247,32 @@ void Dialog::hint(HWND edit, const wchar_t* text) {
         if (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_SETTEXT) InvalidateRect(h, nullptr, TRUE);
         return result;
     }, 1, reinterpret_cast<DWORD_PTR>(text));
+}
+void Dialog::tip(HWND control, const wchar_t* text) {
+    if (!tips_) {
+        INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_BAR_CLASSES};
+        InitCommonControlsEx(&icc);
+        tips_ = CreateWindowExW(0, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT,
+                                CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, nullptr, nullptr);
+        SendMessageW(tips_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
+        SendMessageW(tips_, TTM_SETMAXTIPWIDTH, 0, px(340));
+        SendMessageW(tips_, TTM_SETDELAYTIME, TTDT_AUTOPOP, 30000);   // đủ lâu để đọc hết
+        const RECT margin{px(6), px(4), px(6), px(4)};
+        SendMessageW(tips_, TTM_SETMARGIN, 0, reinterpret_cast<LPARAM>(&margin));
+    }
+    // Nhãn thường để chuột đi xuyên qua, phải bật SS_NOTIFY mới nhận được
+    if (isClass(control, L"STATIC")) SetWindowLongPtrW(control, GWL_STYLE, GetWindowLongPtrW(control, GWL_STYLE) | SS_NOTIFY);
+    TTTOOLINFOW t{sizeof(t)};
+    t.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    t.hwnd = hwnd_;
+    t.uId = reinterpret_cast<UINT_PTR>(control);
+    t.lpszText = const_cast<wchar_t*>(text);
+    SendMessageW(tips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&t));
+    COMBOBOXINFO info{sizeof(info)};   // ô chọn gõ được: phần gõ là một cửa sổ con
+    if (isClass(control, L"COMBOBOX") && GetComboBoxInfo(control, &info) && info.hwndItem && info.hwndItem != control) {
+        t.uId = reinterpret_cast<UINT_PTR>(info.hwndItem);
+        SendMessageW(tips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&t));
+    }
 }
 HWND Dialog::toggle(const wchar_t* text, int id, int x, int y, int w, int h) {
     HWND c = add(L"BUTTON", text, WS_TABSTOP | BS_AUTOCHECKBOX, id, x, y, w, h);
@@ -548,6 +603,7 @@ LRESULT CALLBACK Dialog::listProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR
 void Dialog::retheme() {
     const Theme& t = theme();
     themeWindow(hwnd_);
+    if (tips_) SetWindowTheme(tips_, t.dark ? L"DarkMode_Explorer" : nullptr, nullptr);
     for (HWND c = GetWindow(hwnd_, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
         if (isClass(c, WC_LISTVIEWW)) {
             themeControl(c);
@@ -652,6 +708,9 @@ LRESULT CALLBACK Dialog::proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 SetFocus(self->focus_);
             }
             return 0;
+        case WM_HELP:
+            self->help();
+            return TRUE;
         case kPosted:
             self->posted(wParam, lParam);
             return 0;

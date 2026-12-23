@@ -24,6 +24,8 @@ public:
     size_t loadDictionary(std::string utf8);
     bool hasDictionary() const { return !words_.empty(); }
     std::vector<SpellIssue> check(const std::u16string& text) const;
+    // Người dùng đã ghi "từ = từ", nghĩa là không báo lỗi từ này
+    bool accepts(const std::u16string& phrase) const;
     bool modernTone = false;        // cách đặt dấu của phần gợi ý
     // Lỗi thường gặp nằm ngay cuối đoạn chữ (dùng khi đang gõ); false nếu không có
     bool checkTail(const std::u16string& text, std::u16string& wrong, std::u16string& right) const;

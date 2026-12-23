@@ -37,6 +37,17 @@ private:
             default: return T(L"Cơ chế", L"Mechanism");
         }
     }
+    static const wchar_t* fieldTip(int f) {
+        switch (f) {
+            case 0: return T(L"Luôn bật hoặc luôn tắt tiếng Việt khi vào ứng dụng này.", L"Always turn Vietnamese on or off in this app.");
+            case 1: return T(L"Bảng mã riêng, ví dụ TCVN3 cho tài liệu dùng font .VnTime.", L"Its own charset, for example TCVN3 for documents in .VnTime fonts.");
+            case 2: return T(L"Kiểu gõ riêng cho ứng dụng này.", L"Its own input method.");
+            case 3: return T(L"Bật hoặc tắt gõ tắt trong ứng dụng này.", L"Turn macros on or off in this app.");
+            case 4: return T(L"Ứng dụng bị mất chữ hay nhảy chữ thì thử \"Từng phím\", sau đó thử \"Clipboard\".", L"If the app drops or reorders letters, try \"Key by key\", then \"Clipboard\".");
+            case 6: return T(L"Chữa lỗi lặp chữ do gợi ý tự điền.", L"Fixes doubled letters caused by autocomplete.");
+            default: return T(L"Dùng Hook cho riêng ứng dụng này khi cơ chế chung là IME.", L"Use the hook in this app while the general mechanism is the IME.");
+        }
+    }
     // Giá trị hiện trong ô chọn: 0 là theo cài đặt chung
     static std::vector<const wchar_t*> choices(int f) {
         std::vector<const wchar_t*> v{T(L"Theo cài đặt chung", L"Use general setting")};
@@ -69,6 +80,9 @@ private:
         for (const std::wstring& name : actions_.running()) addItem(kName, name.c_str());
         HWND title = add(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, kTitle, 306, 13, 194, 28, WS_EX_CLIENTEDGE);
         hint(title, T(L"Tiêu đề có chữ... (tuỳ chọn)", L"Title contains... (optional)"));
+        tip(kName, T(L"Chọn ứng dụng đang mở hoặc gõ tên file, ví dụ winword.exe.", L"Choose an open app or type its file name, for example winword.exe."));
+        tip(title, T(L"Chỉ áp dụng khi tiêu đề cửa sổ có chữ này, ví dụ Google Docs. Nhiều tiêu đề thì cách nhau bằng dấu chấm phẩy.",
+                     L"Applies only when the window title contains this, for example Google Docs. Separate several titles with semicolons."));
         button(T(L"Thêm", L"Add"), kAdd, 508, 13, 72);
         button(T(L"Chọn file...", L"Browse..."), kBrowse, 588, 13, 100);
 
@@ -88,6 +102,7 @@ private:
             label(fieldName(f), x, y, 160);
             combo(kField + f, x, y + 20, 162);
             for (const wchar_t* c : choices(f)) addItem(kField + f, c);
+            tip(kField + f, fieldTip(f));
         }
         button(T(L"Xoá khỏi danh sách", L"Remove from list"), kRemove, 16, 396, 150);
         button(T(L"Sửa dạng chữ...", L"Edit as text..."), kText, 174, 396, 130);

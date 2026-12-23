@@ -5,6 +5,13 @@ BẮT ĐẦU
 - Bấm biểu tượng hoặc Alt+Z để bật/tắt tiếng Việt. Bấm chuột phải để mở menu và Cài đặt.
 - Không chạy cùng lúc với EVKey hoặc UniKey, vì hai bộ gõ sẽ làm hỏng chữ của nhau.
 
+XEM HƯỚNG DẪN
+- Để chuột trên một mục trong Cài đặt để xem giải thích. Bấm nút Hướng dẫn hoặc F1 để đọc kỹ hơn.
+
+KIỂM TRA CHÍNH TẢ BẰNG AI (tuỳ chọn)
+- Cài đặt > Công cụ > AI kiểm tra chính tả: nhập API key của Anthropic. Có tính phí theo lượng dùng.
+- Văn bản chỉ được gửi đi khi bạn bấm "Kiểm tra bằng AI".
+
 HAI CƠ CHẾ GÕ
 - Hook bàn phím: dùng ngay, không cần cài.
 - IME của Windows: Cài đặt > Hệ thống > Cài..., đồng ý khi Windows hỏi quyền admin,

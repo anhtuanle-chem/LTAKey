@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "ai_check.h"
+#include "guide_window.h"
 #include "hotkey.h"
 #include "theme.h"
 #include "tray.h"
@@ -26,7 +28,7 @@ enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kLetterV, kOutlineV, kLetterE, kOutlineE,
     kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme, kUpdateIme,
-    kZoom, kLicense, kFolder, kCheckUpdate,
+    kZoom, kLicense, kFolder, kCheckUpdate, kGuide, kAiSettings,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
@@ -52,34 +54,87 @@ const Accent kAccents[] = {
 };
 constexpr int kAccentCount = static_cast<int>(std::size(kAccents)), kOwnAccent = kAccentCount - 1;
 
-struct CheckItem { const wchar_t *vi, *en; int Settings::*member; };
+struct CheckItem { const wchar_t *vi, *en; int Settings::*member; const wchar_t *tipVi, *tipEn; };
 
 const CheckItem kChecks[] = {
-    {L"Đặt dấu tự do", L"Free tone marking", &Settings::freeMarking},
-    {L"Cho phép f j w z làm phụ âm", L"Allow f j w z as consonants", &Settings::foreignConsonants},
-    {L"Tự viết hoa sau Enter . ! ?", L"Auto-capitalize after Enter . ! ?", &Settings::autoCapitalize},
-    {L"Kiểm tra chính tả", L"Spell check", &Settings::spellCheck},
-    {L"Tự khôi phục phím với từ sai", L"Restore keys for invalid words", &Settings::autoRestore},
-    {L"Nhắc lỗi chính tả khi gõ", L"Warn about misspellings while typing", &Settings::spellHint},
-    {L"Nhớ chế độ V/E theo ứng dụng", L"Remember V/E per app", &Settings::rememberPerApp},
-    {L"Dùng cài đặt riêng theo ứng dụng", L"Use per-app settings", &Settings::specialCases},
-    {L"Chế độ game (nghỉ khi toàn màn hình)", L"Game mode (pause in full screen)", &Settings::gameMode},
-    {L"Tắt khi bàn phím không phải US", L"Off when layout is not US", &Settings::usLayoutOnly},
-    {L"Gửi cả cụm phím một lượt", L"Send keys in one batch", &Settings::standardSend},
-    {L"Gửi chữ qua clipboard", L"Send text via clipboard", &Settings::clipboardSend},
-    {L"Sửa lỗi gợi ý, cách 1 (ký tự đệm)", L"Autocomplete fix 1 (filler)", &Settings::suggestFix1},
-    {L"Sửa lỗi gợi ý, cách 2 (bôi đen)", L"Autocomplete fix 2 (select)", &Settings::suggestFix2},
-    {L"Bật tiếng Việt khi mở LTAKey", L"Start in Vietnamese mode", &Settings::startVietnamese},
-    {L"Hiện cửa sổ này khi mở LTAKey", L"Show this window when opened", &Settings::showSettingsOnStart},
-    {L"Chạy với quyền admin", L"Run as administrator", &Settings::runAsAdmin},
-    {L"Giao diện tiếng Anh", L"English interface", &Settings::englishUi},
-    {L"Hiện thông báo", L"Show notifications", &Settings::notify},
-    {L"Hiện V/E khi chuyển", L"Show V/E popup", &Settings::popup},
-    {L"Âm thanh khi chuyển chế độ", L"Sound when switching mode", &Settings::sound},
-    {L"Cho phép gõ tắt", L"Enable macros", &Settings::macrosEnabled},
-    {L"Vẫn gõ tắt khi tắt tiếng Việt", L"Macros also when Vietnamese is off", &Settings::macrosWhenOff},
-    {L"Dùng clipboard khi gõ tắt", L"Use clipboard for macros", &Settings::macroClipboard},
-    {L"Viền quanh chữ", L"Outline around the letter", &Settings::trayOutline},
+    {L"Đặt dấu tự do", L"Free tone marking", &Settings::freeMarking,
+     L"Gõ dấu ở cuối từ vẫn được: \"tieengs\" hay \"tiengse\" đều ra \"tiếng\". Tắt thì phải gõ dấu ngay sau nguyên âm.",
+     L"Marks can be typed at the end of the word. When off, type them right after the vowel."},
+    {L"Cho phép f j w z làm phụ âm", L"Allow f j w z as consonants", &Settings::foreignConsonants,
+     L"Coi f, j, w, z đứng đầu từ như phụ âm tiếng Việt, để gõ được dấu trong các từ viết kiểu \"zui\", \"wá\".",
+     L"Treats f, j, w and z at the start of a word as Vietnamese consonants, so such words can take tone marks."},
+    {L"Tự viết hoa sau Enter . ! ?", L"Auto-capitalize after Enter . ! ?", &Settings::autoCapitalize,
+     L"Chữ đầu tiên sau Enter và sau dấu . ! ? cùng dấu cách tự thành chữ hoa.",
+     L"The first letter after Enter, and after . ! ? and a space, becomes a capital."},
+    {L"Kiểm tra chính tả", L"Spell check", &Settings::spellCheck,
+     L"Chỉ bỏ dấu khi các chữ ghép được thành âm tiếng Việt, nhờ vậy gõ xen tiếng Anh ít bị sai. Không sửa lỗi thay bạn.",
+     L"Adds marks only when the letters can form a Vietnamese syllable, so English words are left alone more often. It does not correct mistakes."},
+    {L"Tự khôi phục phím với từ sai", L"Restore keys for invalid words", &Settings::autoRestore,
+     L"Khi từ vừa gõ không phải tiếng Việt, trả lại đúng các phím đã bấm. Cần bật \"Kiểm tra chính tả\".",
+     L"If the word turns out not to be Vietnamese, puts back the keys you typed. Needs \"Spell check\"."},
+    {L"Nhắc lỗi chính tả khi gõ", L"Warn about misspellings while typing", &Settings::spellHint,
+     L"Gõ xong một từ hay viết sai thì hiện một ô nhỏ gợi ý cách viết đúng. Không tự sửa và không gửi gì ra ngoài.",
+     L"Shows a small hint when you type a commonly misspelled word. It never changes your text or sends anything."},
+    {L"Nhớ chế độ V/E theo ứng dụng", L"Remember V/E per app", &Settings::rememberPerApp,
+     L"Bật hay tắt tiếng Việt ở ứng dụng nào thì lần sau quay lại ứng dụng đó vẫn giữ như vậy.",
+     L"Each app keeps the Vietnamese on/off state you last used in it."},
+    {L"Dùng cài đặt riêng theo ứng dụng", L"Use per-app settings", &Settings::specialCases,
+     L"Dùng danh sách quy tắc riêng: bật/tắt, bảng mã, kiểu gõ, cách gửi phím cho từng ứng dụng hoặc từng trang web theo tiêu đề. Bấm \"Danh sách\" để sửa.",
+     L"Applies your own rules for each app or window title: on/off, charset, input method and how keys are sent. Click \"Edit list\" to change them."},
+    {L"Chế độ game (nghỉ khi toàn màn hình)", L"Game mode (pause in full screen)", &Settings::gameMode,
+     L"Tạm nghỉ khi có game chạy toàn màn hình, để phím không bị trễ hay ra chữ có dấu.",
+     L"Pauses while a full-screen game is running, so keys are not delayed or changed."},
+    {L"Tắt khi bàn phím không phải US", L"Off when layout is not US", &Settings::usLayoutOnly,
+     L"Chỉ gõ tiếng Việt khi bàn phím Windows là tiếng Anh (US). Hữu ích nếu bạn còn dùng bàn phím tiếng Nhật, tiếng Pháp...",
+     L"Types Vietnamese only when the Windows layout is English (US). Useful if you also use other layouts."},
+    {L"Gửi cả cụm phím một lượt", L"Send keys in one batch", &Settings::standardSend,
+     L"Xoá chữ cũ và gửi chữ mới trong một lần, nhanh và ổn định hơn. Tắt nếu ứng dụng bị mất chữ hoặc nhảy chữ.",
+     L"Sends deletions and new letters together, which is faster. Turn it off if an app drops or reorders letters."},
+    {L"Gửi chữ qua clipboard", L"Send text via clipboard", &Settings::clipboardSend,
+     L"Dán chữ qua clipboard thay vì gửi từng phím, rồi trả lại clipboard cũ. Chỉ bật khi ứng dụng không nhận chữ có dấu.",
+     L"Pastes letters through the clipboard, then restores it. Use only if an app does not accept accented letters."},
+    {L"Sửa lỗi gợi ý, cách 1 (ký tự đệm)", L"Autocomplete fix 1 (filler)", &Settings::suggestFix1,
+     L"Chữa lỗi như \"đđ\" hay \"dđ\" trong trình duyệt và Excel do gợi ý tự điền, bằng cách chèn một ký tự rỗng rồi xoá đi.",
+     L"Fixes doubled letters caused by autocomplete in browsers and Excel by inserting and removing an empty character."},
+    {L"Sửa lỗi gợi ý, cách 2 (bôi đen)", L"Autocomplete fix 2 (select)", &Settings::suggestFix2,
+     L"Cũng chữa lỗi gợi ý tự điền, bằng cách bôi đen chữ cũ rồi gõ đè. Thử cách này nếu cách 1 chưa hết. Khi bật cả hai thì dùng cách 2.",
+     L"Another autocomplete fix: selects the old letters and types over them. Try it if fix 1 is not enough. If both are on, fix 2 is used."},
+    {L"Bật tiếng Việt khi mở LTAKey", L"Start in Vietnamese mode", &Settings::startVietnamese,
+     L"Mở LTAKey là gõ được tiếng Việt ngay. Tắt thì bắt đầu ở chế độ E.",
+     L"LTAKey starts with Vietnamese on. When off, it starts in E mode."},
+    {L"Hiện cửa sổ này khi mở LTAKey", L"Show this window when opened", &Settings::showSettingsOnStart,
+     L"Hiện bảng này mỗi khi bạn tự mở LTAKey. Khi Windows tự mở lúc đăng nhập thì chỉ có biểu tượng ở khay.",
+     L"Shows this window when you open LTAKey yourself. When Windows starts it at sign-in, only the tray icon appears."},
+    {L"Chạy với quyền admin", L"Run as administrator", &Settings::runAsAdmin,
+     L"Cần khi muốn gõ tiếng Việt trong các ứng dụng chạy bằng quyền admin. Có hiệu lực từ lần mở LTAKey sau, Windows có thể hỏi quyền.",
+     L"Needed to type Vietnamese in apps that run as administrator. Applies the next time LTAKey starts, and Windows may ask for permission."},
+    {L"Giao diện tiếng Anh", L"English interface", &Settings::englishUi,
+     L"Đổi chữ trong menu và các cửa sổ sang tiếng Anh.",
+     L"Shows menus and windows in English."},
+    {L"Hiện thông báo", L"Show notifications", &Settings::notify,
+     L"Cho phép LTAKey báo bằng thông báo của Windows, ví dụ khi đổi bảng mã hoặc phím tắt bị trùng.",
+     L"Lets LTAKey show Windows notifications, such as when the charset changes or a shortcut is taken."},
+    {L"Hiện V/E khi chuyển", L"Show V/E popup", &Settings::popup,
+     L"Hiện ô chữ V hoặc E trong chốc lát mỗi khi chuyển chế độ. Chọn chỗ hiện ở ô bên cạnh.",
+     L"Briefly shows V or E when the mode changes. Choose where in the box next to it."},
+    {L"Âm thanh khi chuyển chế độ", L"Sound when switching mode", &Settings::sound,
+     L"Phát một tiếng ngắn khi chuyển giữa V và E.",
+     L"Plays a short sound when switching between V and E."},
+    {L"Cho phép gõ tắt", L"Enable macros", &Settings::macrosEnabled,
+     L"Gõ từ tắt rồi bấm dấu cách, Enter hoặc Tab để thay bằng nội dung đầy đủ. Sửa danh sách ở \"Bảng gõ tắt\".",
+     L"Type a short form, then Space, Enter or Tab to replace it with the full text. Edit the list in \"Macro table\"."},
+    {L"Vẫn gõ tắt khi tắt tiếng Việt", L"Macros also when Vietnamese is off", &Settings::macrosWhenOff,
+     L"Gõ tắt vẫn chạy khi đang ở chế độ E. Chỉ có ở cơ chế Hook.",
+     L"Macros keep working in E mode. Keyboard hook only."},
+    {L"Dùng clipboard khi gõ tắt", L"Use clipboard for macros", &Settings::macroClipboard,
+     L"Dán nội dung gõ tắt qua clipboard rồi trả lại clipboard cũ. Bật nếu nội dung dài bị chậm hoặc thiếu chữ.",
+     L"Pastes macro text through the clipboard, then restores it. Use it if long macros are slow or lose letters."},
+    {L"Viền quanh chữ", L"Outline around the letter", &Settings::trayOutline,
+     L"Tắt thì biểu tượng ở khay chỉ có chữ V hoặc E, không có viền quanh chữ.",
+     L"When off, the tray icon is just the letter V or E without an outline."},
+    {L"Tự kiểm tra bản mới", L"Check for new versions automatically", &Settings::autoUpdateCheck,
+     L"Vài giờ một lần hỏi GitHub xem có bản mới không rồi báo cho bạn. Không tự tải, không tự cài.",
+     L"Asks GitHub every few hours whether there is a new version and tells you. It never downloads or installs anything."},
 };
 
 const wchar_t* fnName(int i) {
@@ -128,11 +183,12 @@ private:
         return control;
     }
     // Các hàm dưới xếp từ trên xuống, y_ là vị trí hàng kế tiếp
-    void begin(Page p) { build_ = p; y_ = 8; }
+    void begin(Page p) { build_ = p; y_ = 8; described_ = 0; }
     void heading(const wchar_t* text) {
         HWND h = on(build_, add(L"STATIC", text, SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + 2, y_, kWidth, 26));
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
         y_ += 26;
+        described_ = pages_[build_].size();
     }
     void group(int rows) { card(kLeft, y_, kWidth, rows, kRow, build_); }
     void name(const wchar_t* text, int width) {
@@ -157,10 +213,16 @@ private:
     void flag(int Settings::*member, int width = kInner) {   // width nhỏ hơn: chừa chỗ cho ô khác ở bên phải tên
         for (int i = 0; i < static_cast<int>(std::size(kChecks)); ++i)
             if (kChecks[i].member == member)
-                on(build_, toggle(T(kChecks[i].vi, kChecks[i].en), kCheck + i, kEnd - width, y_ + 2, width, kRow - 4));
+                tip(on(build_, toggle(T(kChecks[i].vi, kChecks[i].en), kCheck + i, kEnd - width, y_ + 2, width, kRow - 4)),
+                    T(kChecks[i].tipVi, kChecks[i].tipEn));
+        described_ = pages_[build_].size();
         y_ += kRow;
     }
     void gap() { y_ += 8; }
+    // Lời giải thích cho hàng vừa tạo, gồm cả tên và các ô bên phải
+    void about(const wchar_t* text) {
+        for (; described_ < pages_[build_].size(); ++described_) tip(pages_[build_][described_], text);
+    }
 
     void build() override {
         struct { const wchar_t *vi, *en; wchar_t icon; } const nav[kPages] = {
@@ -182,8 +244,12 @@ private:
 
         // Chỉ hiện khi IME đang cài là bản cũ
         button(T(L"Cập nhật IME", L"Update IME"), kUpdateIme, 8, 350, 136, true);
-        button(T(L"Thoát LTAKey", L"Quit LTAKey"), kQuit, 8, 388, 136);
-        button(T(L"Mặc định", L"Defaults"), kDefaults, kLeft, 388, 92);
+        tip(button(T(L"Hướng dẫn", L"Guide"), kGuide, 8, 312, 136),
+            T(L"Mở hướng dẫn cho mục đang xem. Bấm F1 cũng được.", L"Opens the guide for this page. F1 does the same."));
+        tip(button(T(L"Thoát LTAKey", L"Quit LTAKey"), kQuit, 8, 388, 136),
+            T(L"Tắt hẳn bộ gõ. Muốn tiếp tục gõ tiếng Việt thì chỉ cần đóng cửa sổ này.", L"Stops LTAKey completely. To keep typing Vietnamese, just close this window."));
+        tip(button(T(L"Mặc định", L"Defaults"), kDefaults, kLeft, 388, 92),
+            T(L"Đưa mọi mục về giá trị ban đầu. Chỉ có hiệu lực khi bấm Lưu.", L"Resets every option. Takes effect only when you click Save."));
         button(T(L"Lưu", L"Save"), IDOK, kLeft + kWidth - 192, 388, 92, true);
         button(T(L"Huỷ", L"Cancel"), IDCANCEL, kLeft + kWidth - 92, 388, 92);
         showIme();
@@ -195,10 +261,20 @@ private:
         begin(kTyping);
         group(4);
         pick(T(L"Bảng mã", L"Charset"), kCharset, 250);
-        on(kTyping, button(T(L"Sửa phím", L"Edit keys"), kEditKeyMap, kEnd - 250 - 88, y_ + 3, 80, false, 26));
+        about(T(L"Cách lưu chữ có dấu. Để Unicode cho hầu hết mọi việc. Chỉ chọn TCVN3 hoặc VNI khi văn bản dùng font cũ như .VnTime, VNI-Times.",
+                L"How accented letters are stored. Keep Unicode for almost everything. Use TCVN3 or VNI only with old fonts such as .VnTime or VNI-Times."));
+        tip(on(kTyping, button(T(L"Sửa phím", L"Edit keys"), kEditKeyMap, kEnd - 250 - 88, y_ + 3, 80, false, 26)),
+            T(L"Chọn phím nào ra dấu nào cho kiểu gõ tự định nghĩa.", L"Choose which key makes which mark in the custom input method."));
+        described_ = pages_[kTyping].size();
         pick(T(L"Kiểu gõ", L"Input method"), kMethod, 250);
+        about(T(L"Phím dùng để bỏ dấu. Telex dùng chữ: s f r x j là sắc huyền hỏi ngã nặng, aa ra â, dd ra đ. VNI dùng số: 1 đến 5 là dấu, a6 ra â, d9 ra đ.",
+                L"Which keys make the marks. Telex uses letters: s f r x j for tones, aa for â, dd for đ. VNI uses digits: 1 to 5 for tones, a6 for â, d9 for đ."));
         pick(T(L"Cơ chế", L"Mechanism"), kMechanism, 250);
+        about(T(L"Hook: dùng ngay, hợp với đa số máy. IME: Windows đưa phím thẳng cho bộ gõ, hợp khi một ứng dụng gõ bằng Hook bị lỗi. IME phải cài trong mục Hệ thống trước.",
+                L"Hook works at once and suits most computers. The IME gets keys directly from Windows and helps when an app misbehaves with the hook. Install it on the System page first."));
         pick(T(L"Đặt dấu", L"Tones"), kToneStyle, 250);
+        about(T(L"Vị trí dấu ở các vần như oa, oe, uy. Cả hai cách đều đúng, hãy chọn theo thói quen hoặc quy định nơi bạn làm việc.",
+                L"Where the tone goes in oa, oe and uy. Both are correct, so follow your habit or your workplace."));
         addItem(kMechanism, T(L"Hook bàn phím (không cần cài)", L"Keyboard hook (no installation)"));
         addItem(kMechanism, T(L"IME của Windows (cần cài một lần)", L"Windows IME (installed once)"));
         addItem(kToneStyle, T(L"Kiểu cũ (hòa, thủy)", L"Old style (hòa, thủy)"));
@@ -216,8 +292,13 @@ private:
         begin(kKeys);
         group(3);
         keyRow(T(L"Chuyển V/E", L"Switch V/E"), kHotkey, false);
+        about(T(L"Bấm vào ô rồi bấm tổ hợp phím mới. Delete để bỏ, Esc để giữ phím cũ. Dùng ở mọi nơi để bật hoặc tắt tiếng Việt.",
+                L"Click the box, then press the new shortcut. Delete removes it, Esc keeps the old one. It turns Vietnamese on or off anywhere."));
         keyRow(T(L"Chuyển Hook/IME", L"Switch hook/IME"), kMechanismKey, false);
+        about(T(L"Đổi nhanh giữa cơ chế Hook và IME. Chỉ có tác dụng khi đã cài IME.", L"Switches between the hook and the IME. Works only when the IME is installed."));
         keyRow(T(L"Trả từ về phím gốc", L"Restore typed keys"), kRestoreKey, true);
+        about(T(L"Bấm phím này khi đang gõ dở một từ để trả lại đúng các phím đã gõ, ví dụ \"tét\" về \"test\". Nên chọn phím ít dùng như Esc hay Pause.",
+                L"Press it in the middle of a word to get back the keys you typed, for example \"tét\" back to \"test\". Choose a rarely used key such as Esc or Pause."));
         gap();
 
         heading(T(L"Phím chức năng", L"Function keys"));
@@ -225,10 +306,13 @@ private:
         name(T(L"Bấm cùng", L"Together with"), 120);
         const wchar_t* mods[] = {L"Ctrl", L"Shift", L"Alt", L"Win"};
         for (int i = 0; i < 4; ++i) on(kKeys, check(mods[i], kModifier + i, kEnd - 260 + i * 66, y_ + 5, 62));
+        about(T(L"Các phím giữ cùng F1 đến F12. Mặc định là Ctrl+Shift+Alt để không đụng phím của ứng dụng khác.",
+                L"Keys held together with F1 to F12. Ctrl+Shift+Alt is the default, so other apps are not affected."));
         y_ += kRow;
         on(kKeys, check(fnName(3), kFn + 3, kLeft + kPad, y_ + 5, 220));
         on(kKeys, combo(kF4Charset, kEnd - 190, y_ + 3, 190, 26));
         for (int i = 0; i < kCharsetCount; ++i) addItem(kF4Charset, kCharsets[i]);
+        about(T(L"Chuyển ngay sang bảng mã chọn ở bên phải. F3 đưa về Unicode.", L"Switches to the charset chosen on the right. F3 goes back to Unicode."));
         y_ += kRow;
         gap();
         const int top = y_;
@@ -238,12 +322,14 @@ private:
             on(kKeys, check(fnName(i), kFn + i, kLeft + kPad + (n / 6) * 212, top + 8 + (n % 6) * 26, 208));
             ++n;
         }
+        about(T(L"Đánh dấu những phím bạn muốn dùng. Bấm cùng các phím đã chọn ở trên.", L"Tick the keys you want to use, together with the keys chosen above."));
     }
 
     void buildApps() {
         begin(kApps);
         group(4);
-        on(kApps, button(T(L"Danh sách", L"Edit list"), kEditApps, kEnd - 48 - 96, y_ + 3, 88, false, 26));
+        tip(on(kApps, button(T(L"Danh sách", L"Edit list"), kEditApps, kEnd - 48 - 96, y_ + 3, 88, false, 26)),
+            T(L"Thêm ứng dụng và chọn cách gõ riêng cho từng ứng dụng.", L"Add apps and choose how typing works in each one."));
         flag(&Settings::specialCases);
         for (auto m : {&Settings::rememberPerApp, &Settings::gameMode, &Settings::usLayoutOnly}) flag(m);
         gap();
@@ -262,13 +348,16 @@ private:
             on(kLook, segment(modes[i], kThemeMode + i, x, y_ + 3, w, 26, !i));
             x += w + 2;
         }
+        about(T(L"Màu nền các cửa sổ của LTAKey. \"Theo Windows\" sẽ tự đổi sáng tối cùng máy.", L"Colors of LTAKey's windows. \"Windows\" follows the system's light or dark mode."));
         y_ += kRow;
         accentLabel_ = on(kLook, add(L"STATIC", L"", SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + kPad, y_ + 2, 168, kRow - 4));
         for (int i = 0; i < kAccentCount; ++i)
             on(kLook, swatch(T(kAccents[i].vi, kAccents[i].en), kAccent + i, kEnd - kAccentCount * 27 + 1 + i * 27, y_ + 3, 26, 26,
                              kAccents[i].color, true, !i));
+        about(T(L"Màu của công tắc và nút chính. Ô đầu theo màu của Windows, ô cuối để tự chọn màu.", L"Color of switches and main buttons. The first follows Windows, the last lets you pick any color."));
         y_ += kRow;
         pick(T(L"Cỡ cửa sổ (từ lần mở sau)", L"Window size (next time)"), kZoom, 110);
+        about(T(L"Phóng to chữ và nút trong các cửa sổ của LTAKey. Có hiệu lực khi mở lại cửa sổ.", L"Enlarges text and buttons in LTAKey's windows. Reopen the window to see it."));
         for (const int z : kZooms) addItem(kZoom, (std::to_wstring(z) + L"%").c_str());
         flag(&Settings::englishUi);
         gap();
@@ -286,6 +375,8 @@ private:
         on(kLook, swatch(T(L"Màu chữ", L"Letter color"), letter, kEnd - 144, y_ + 6, 40, 20, 0, false));
         outlineParts_[i * 2] = on(kLook, add(L"STATIC", T(L"Viền", L"Outline"), style | SS_RIGHT, -1, kEnd - 96, y_ + 2, 48, kRow - 4));
         outlineParts_[i * 2 + 1] = on(kLook, swatch(T(L"Màu viền", L"Outline color"), outline, kEnd - 40, y_ + 6, 40, 20, 0, false));
+        about(T(L"Bấm vào ô màu để đổi màu chữ và màu viền. Màu viền cũng là màu nền của ô V/E hiện lên khi chuyển chế độ.",
+                L"Click a color to change the letter and the outline. The outline color is also the background of the V/E popup."));
         y_ += kRow;
     }
 
@@ -332,13 +423,14 @@ private:
         begin(kSystem);
         group(4);
         on(kSystem, toggle(T(L"Khởi động cùng Windows", L"Start with Windows"), kAutostart, kLeft + kPad, y_ + 2, kInner, kRow - 4));
+        about(T(L"Tự chạy LTAKey khi bạn đăng nhập, chỉ hiện biểu tượng ở khay.", L"Runs LTAKey when you sign in, showing only the tray icon."));
         y_ += kRow;
         for (auto m : {&Settings::startVietnamese, &Settings::showSettingsOnStart, &Settings::runAsAdmin})
             flag(m);
         gap();
         group(3);
         flag(&Settings::notify);
-        on(kSystem, combo(kPopupPosition, kEnd - 48 - 118, y_ + 3, 110, 26));
+        tip(on(kSystem, combo(kPopupPosition, kEnd - 48 - 118, y_ + 3, 110, 26)), T(L"Chỗ hiện ô V/E và lời nhắc chính tả.", L"Where the V/E popup and spelling hints appear."));
         flag(&Settings::popup);
         for (const wchar_t* p : {T(L"Dưới phải", L"Bottom right"), T(L"Dưới trái", L"Bottom left"),
                                  T(L"Trên phải", L"Top right"), T(L"Giữa", L"Center"), T(L"Cạnh chuột", L"Near mouse")})
@@ -349,6 +441,8 @@ private:
         imeLabel_ = on(kSystem, add(L"STATIC", L"", SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + kPad, y_ + 2, 220, kRow - 4));
         on(kSystem, button(L"", kInstallIme, kEnd - 176, y_ + 3, 96, false, 26));
         on(kSystem, button(T(L"Gỡ", L"Remove"), kUninstallIme, kEnd - 72, y_ + 3, 72, false, 26));
+        about(T(L"Phần cần có để dùng cơ chế IME. Cài hoặc gỡ đều phải có quyền admin. Dùng cơ chế Hook thì không cần cài.",
+                L"Needed for the IME mechanism. Installing or removing it requires administrator permission. The hook does not need it."));
     }
 
     void buildTools() {
@@ -358,29 +452,39 @@ private:
         for (auto m : {&Settings::macrosEnabled, &Settings::macrosWhenOff, &Settings::macroClipboard}) flag(m);
         const wchar_t* open = T(L"Mở", L"Open");
         act(T(L"Bảng gõ tắt", L"Macro table"), open, kEditMacros);
+        about(T(L"Danh sách từ tắt và nội dung thay thế. Nội dung có thể chèn ngày giờ và đặt sẵn chỗ con trỏ.", L"Your short forms and their full text. Macros can insert the date and place the cursor."));
         gap();
         heading(T(L"Văn bản", L"Text"));
-        group(2);
+        group(3);
         act(T(L"Chuyển mã tiếng Việt", L"Vietnamese converter"), open, kConverter);
+        about(T(L"Đổi văn bản giữa Unicode, TCVN3, VNI và các bảng mã khác, đổi chữ hoa thường, bỏ dấu. Dùng được với clipboard và file .txt.",
+                L"Converts text between Unicode, TCVN3, VNI and other charsets, changes letter case and removes marks. Works on the clipboard and .txt files."));
         act(T(L"Kiểm tra chính tả văn bản", L"Check spelling of a text"), open, kSpelling);
+        about(T(L"Dán một đoạn văn để tìm lỗi chính tả, bằng từ điển trên máy hoặc bằng AI.", L"Paste a text to find misspellings, with the built-in dictionary or with AI."));
+        act(T(L"AI kiểm tra chính tả", L"AI spelling check"), T(L"Cài đặt", L"Set up"), kAiSettings);
+        about(T(L"Nhập API key của Anthropic và chọn model Claude để kiểm tra chính tả theo ngữ cảnh.", L"Enter an Anthropic API key and choose the Claude model for checking spelling in context."));
     }
 
     void buildAbout() {
         begin(kAbout);
-        group(3);
+        group(4);
         name(L"LTAKey " LTAKEY_WIDE(LTAKEY_VERSION) L"  \u00B7  LTA", kInner - 148);
         SendMessageW(pages_[kAbout].back(), WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
         on(kAbout, button(L"", kCheckUpdate, kEnd - 140, y_ + 3, 140, false, 26));
         showChecking(false);
+        about(T(L"Hỏi GitHub số phiên bản mới nhất. Không gửi thông tin nào về bạn.", L"Asks GitHub for the latest version number. Nothing about you is sent."));
         y_ += kRow;
+        flag(&Settings::autoUpdateCheck);
         act(T(L"Phần mềm tự do GPL-2.0-or-later, không bảo hành", L"Free software, GPL-2.0-or-later, no warranty"), T(L"Giấy phép", L"License"), kLicense);
         act(T(L"Cài đặt, bảng gõ tắt và danh sách ứng dụng", L"Settings, macros and app list"), T(L"Mở thư mục", L"Open folder"), kFolder, 104);
+        about(T(L"Mở thư mục chứa LTAKey.exe, settings.ini, macro.txt và apps.txt. Chép các file này để sao lưu.",
+                L"Opens the folder with LTAKey.exe, settings.ini, macro.txt and apps.txt. Copy these files to back them up."));
         gap();
         heading(T(L"Ghi công", L"Credits"));
         group(3);
         const wchar_t* credits[] = {T(L"Engine gõ: ukengine của UniKey, tác giả Phạm Kim Long", L"Typing engine: ukengine from UniKey, by Pham Kim Long"),
                                     T(L"Từ điển chính tả: danh sách từ của Hồ Ngọc Đức", L"Spelling dictionary: word list by Ho Ngoc Duc"),
-                                    T(L"LTAKey không ghi lại hay gửi đi chữ bạn gõ", L"LTAKey does not record or send what you type")};
+                                    T(L"Chữ bạn gõ không bị ghi lại. AI chỉ nhận văn bản khi bạn bấm nút", L"Typing is never recorded. The AI gets text only when you ask")};
         for (const wchar_t* c : credits) {
             name(c, kInner);
             y_ += kRow;
@@ -409,6 +513,10 @@ private:
         if (MessageBoxW(hwnd_, question.c_str(), L"LTAKey", MB_ICONINFORMATION | MB_YESNO) == IDYES) openReleasesPage();
     }
     void tell(const wchar_t* message) { MessageBoxW(hwnd_, message, L"LTAKey", MB_ICONINFORMATION); }
+    void help() override {
+        const Guide topics[kPages] = {Guide::Typing, Guide::Keys, Guide::Apps, Guide::Start, Guide::Mechanism, Guide::Macros, Guide::Privacy};
+        showGuide(topics[page_]);
+    }
     void openData(const wchar_t* file) {
         std::wstring path = dataPath(file);
         // Bản tự build không có LICENSE.txt: mở thư mục
@@ -582,6 +690,8 @@ private:
             case kFolder: return openData(L"");
             case kSpelling: return actions_.checkSpelling();
             case kConverter: return actions_.openConverter();
+            case kGuide: return help();
+            case kAiSettings: return showAiSettings();
             case kQuit: return actions_.quit();
         }
     }
@@ -596,6 +706,7 @@ private:
     int ownAccent_ = RGB(0x5B, 0x6B, 0x8C);
     Page build_ = kTyping;
     int y_ = 0;
+    size_t described_ = 0;   // số ô của trang đang dựng đã có lời giải thích
 };
 SettingsWindow* SettingsWindow::current = nullptr;
 
