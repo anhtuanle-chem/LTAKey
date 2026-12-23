@@ -231,6 +231,18 @@ Edit Composer::type(char16_t ch, char16_t shown) {
     return e;
 }
 
+Edit Composer::fix(size_t pos, size_t length, const std::u16string& right) {
+    if (pos + length > screen_.size()) return {0, u"", true};
+    const std::u16string before = screen_, word = token();
+    screen_.replace(pos, length, right);
+    engine.reset();   // engine chỉ nhớ các phím đã bấm, không theo được chữ vừa thay
+    if (token() != word) {
+        raw_.clear();
+        rawValid_ = false;
+    }
+    return change(before, screen_);
+}
+
 Edit Composer::restoreWord() {
     if (!vietnamese) return {0, u"", true};
     Edit e = engine.restore();

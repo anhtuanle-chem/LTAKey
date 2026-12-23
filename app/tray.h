@@ -23,3 +23,5 @@ void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF letter, COLORRE
 // Vài từ, vd. lời nhắc. Có command thì bấm vào ô sẽ gửi WM_COMMAND đó cho owner, và ô hiện lâu hơn.
 void showTextPopup(HINSTANCE instance, const std::wstring& text, COLORREF color, int position,
                    HWND owner = nullptr, UINT command = 0, COLORREF ink = RGB(255, 255, 255));
+void hidePopup();
+bool popupAt(POINT screen);   // chỗ này đang có ô bấm được

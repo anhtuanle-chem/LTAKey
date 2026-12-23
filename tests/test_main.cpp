@@ -10,6 +10,7 @@
 #include "composer.h"
 #include "inline_text.h"
 #include "json.h"
+#include "live_check.h"
 #include "spelling.h"
 #include "version.h"
 
@@ -91,11 +92,11 @@ void testAiSpelling() {
     using namespace vk;
     const std::u16string text = u"Tôi giành thời gian.\r\nTôi dành giải \"nhất\"";
     json::Value v;
-    expect(json::parse(aiRequest(text, "claude-opus-5-6", false, false), v), "yeu cau la json");
+    expect(json::parse(aiRequest(AiApi::Claude, text, "claude-opus-5-6", false, false), v), "yeu cau la json");
     expect(v["model"].text == "claude-opus-5-6" && v["max_tokens"].number == 16000 && v["fallbacks"].text == "default" &&
                v["output_config"]["format"]["schema"]["properties"]["mistakes"]["type"].text == "array", "noi dung yeu cau");
     expect(v["messages"].items[0]["content"].text == "<text>\n" + utf8(u"Tôi giành thời gian.\nTôi dành giải \"nhất\"") + "\n</text>", "van ban gui di");
-    expect(json::parse(aiRequest(text, "claude-haiku-5-5", true, true), v) && v["fallbacks"].type == json::Value::Null, "haiku khong co fallback");
+    expect(json::parse(aiRequest(AiApi::Claude, text, "claude-haiku-5-5", true, true), v) && v["fallbacks"].type == json::Value::Null, "haiku khong co fallback");
 
     auto answer = [](const std::string& stop, const std::string& inner) {
         return "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":" + json::quote(inner) +
@@ -104,21 +105,54 @@ void testAiSpelling() {
     const std::string good = "{\"mistakes\":[{\"before\":\"" + utf8(u"Tôi ") + "\",\"wrong\":\"" + utf8(u"giành") + "\",\"right\":\"" + utf8(u"dành") +
         "\",\"reason\":\"r\"},{\"before\":\"" + utf8(u"Tôi ") + "\",\"wrong\":\"" + utf8(u"dành") + "\",\"right\":\"" + utf8(u"giành") +
         "\",\"reason\":\"r\"},{\"before\":\"\",\"wrong\":\"x\",\"right\":\"x\",\"reason\":\"\"}]}";
-    AiReply r = readAiReply(200, answer("end_turn", good));
+    AiReply r = readAiReply(AiApi::Claude, 200, answer("end_turn", good));
     expect(r.status == AiStatus::Ok && r.fixes.size() == 2 && r.tokens == 123, "doc cau tra loi");
     const auto found = locateFixes(text, r.fixes);
     expect(found.size() == 2 && text.substr(found[0].pos, 5) == u"giành" && text.substr(found[1].pos, 4) == u"dành", "vi tri loi");
-    expect(readAiReply(200, answer("end_turn", "{\"mistakes\":[]}")).status == AiStatus::Ok, "khong co loi");
-    expect(readAiReply(200, answer("end_turn", "abc")).status == AiStatus::Unreadable, "tra loi hong");
-    expect(readAiReply(200, answer("schema_enforcement_failed", good)).status == AiStatus::Unreadable, "sai dang");
-    expect(readAiReply(200, answer("refusal", good)).status == AiStatus::Refused, "tu choi");
-    expect(readAiReply(200, answer("max_tokens", good)).status == AiStatus::TooLong, "qua dai");
-    expect(readAiReply(200, "<html>").status == AiStatus::Unreadable, "khong phai json");
+    expect(readAiReply(AiApi::Claude, 200, answer("end_turn", "{\"mistakes\":[]}")).status == AiStatus::Ok, "khong co loi");
+    expect(readAiReply(AiApi::Claude, 200, answer("end_turn", "abc")).status == AiStatus::Unreadable, "tra loi hong");
+    expect(readAiReply(AiApi::Claude, 200, answer("schema_enforcement_failed", good)).status == AiStatus::Unreadable, "sai dang");
+    expect(readAiReply(AiApi::Claude, 200, answer("refusal", good)).status == AiStatus::Refused, "tu choi");
+    expect(readAiReply(AiApi::Claude, 200, answer("max_tokens", good)).status == AiStatus::TooLong, "qua dai");
+    expect(readAiReply(AiApi::Claude, 200, "<html>").status == AiStatus::Unreadable, "khong phai json");
     const std::string error = "{\"type\":\"error\",\"error\":{\"type\":\"x\",\"message\":\"loi\"}}";
     const std::pair<int, AiStatus> codes[] = {{0, AiStatus::NoConnection}, {400, AiStatus::Other}, {401, AiStatus::BadKey}, {402, AiStatus::NoMoney},
         {403, AiStatus::NotAllowed}, {404, AiStatus::NoModel}, {413, AiStatus::TooLong}, {429, AiStatus::TooMany}, {500, AiStatus::Busy}, {529, AiStatus::Busy}};
     for (const auto& [code, status] : codes)
-        expect(readAiReply(code, error).status == status && (!code || readAiReply(code, error).detail == u"loi"), "ma loi http");
+        expect(readAiReply(AiApi::Claude, code, error).status == status && (!code || readAiReply(AiApi::Claude, code, error).detail == u"loi"), "ma loi http");
+
+    // Kiểu của OpenAI, dùng cho Gemini, ChatGPT và các hãng khác
+    expect(json::parse(aiRequest(AiApi::ChatSchema, text, "gemini-x", false, false), v) && v["messages"].items.size() == 2 &&
+               v["messages"].items[1]["content"].text == "<text>\n" + utf8(u"Tôi giành thời gian.\nTôi dành giải \"nhất\"") + "\n</text>" &&
+               v["response_format"]["json_schema"]["schema"]["properties"]["mistakes"]["type"].text == "array" && v["max_tokens"].type == json::Value::Null, "yeu cau kieu openai");
+    expect(json::parse(aiRequest(AiApi::ChatJson, text, "m", false, false), v) && v["response_format"]["type"].text == "json_object", "yeu cau json");
+    expect(json::parse(aiRequest(AiApi::ChatPlain, text, "m", false, false), v) && v["response_format"].type == json::Value::Null, "yeu cau khong mau");
+    auto chat = [](const std::string& stop, const std::string& inner) {
+        return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" + json::quote(inner) + ",\"refusal\":null},\"finish_reason\":\"" + stop +
+               "\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":1,\"total_tokens\":10}}";
+    };
+    const AiApi any = AiApi::ChatJson;
+    for (const std::string& inner : {good, "```json\n" + good + "\n```", "Here:\n" + good}) {
+        r = readAiReply(any, 200, chat("stop", inner));
+        expect(r.status == AiStatus::Ok && r.fixes.size() == 2 && r.tokens == 10, "doc cau tra loi kieu openai");
+    }
+    expect(readAiReply(any, 200, chat("length", good)).status == AiStatus::TooLong && readAiReply(any, 200, chat("content_filter", good)).status == AiStatus::Refused &&
+               readAiReply(any, 200, chat("stop", "")).status == AiStatus::Unreadable && readAiReply(any, 200, "{\"choices\":[]}").status == AiStatus::Unreadable, "tra loi khong dung duoc");
+    // Đúng nguyên văn các máy chủ trả về ngày 23/12/2026 khi key sai
+    const std::pair<int, const char*> wrongKeys[] = {
+        {400, R"([{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}])"},
+        {401, R"({"error":{"message":"Incorrect API key provided: khong-ph*******that.","type":"invalid_request_error","param":null,"code":"invalid_api_key"}})"},
+        {401, R"({"detail":"Invalid API Key"})"},
+        {400, R"({"code":"invalid-argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."})"},
+        {401, R"({"error":{"message":"Missing Authentication header","code":401}})"}};
+    for (const auto& [code, reply] : wrongKeys) {
+        r = readAiReply(any, code, reply);
+        expect(r.status == AiStatus::BadKey && !r.detail.empty() && !aiFormatRejected(code, reply), "key sai");
+    }
+    expect(readAiReply(any, 429, R"({"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}})").status == AiStatus::NoMoney, "het tien");
+    expect(aiFormatRejected(400, R"({"error":{"message":"This model does not support response format `json_schema`"}})") && !aiFormatRejected(500, "json_schema"), "khong nhan mau");
+    const auto models = readAiModels(R"({"data":[{"id":"models/gemini-b"},{"id":"gemini-a"},{"id":"text-embedding-3"},{"id":"gpt-image-2"},{"id":"gemini-a"},{"id":"a\"b"},{"id":"openai/gpt-oss-20b"}]})");
+    expect(models == std::vector<std::string>{"gemini-a", "gemini-b", "openai/gpt-oss-20b"} && readAiModels("x").empty(), "danh sach model");
 
     auto at = [](const std::u16string& s, std::vector<AiFix> f) {
         std::string o;
@@ -388,11 +422,28 @@ void testSpelling() {
         auto v = d.check(text);
         return v.size() == 1 ? v[0].suggestion : std::u16string(u"?") + static_cast<char16_t>(u'0' + v.size());
     };
-    expect(suggest(u"Xinh đẹp và dễ xợ") == u"Dễ sợ" || suggest(u"Xinh đẹp và dễ xợ") == u"dễ sợ", "de so");
+    expect(suggest(u"Xinh đẹp và dễ xợ") == u"sợ", "de so");
     expect(suggest(u"kỷ thuật mới") == u"kỹ thuật", "hoi nga");
     expect(suggest(u"ở chung tâm lớn") == u"trung tâm", "ch tr");
     expect(suggest(u"buổi sán") == u"buổi sáng", "n ng");
-    expect(suggest(u"mùa suân") == u"mùa xuân", "s x");
+    expect(suggest(u"mùa suân") == u"xuân", "s x");
+    struct { const char16_t *text, *want; } slips[] = {   // gõ thiếu dấu, sai dấu, nhầm phím
+        {u"học tiêng Anh", u"tiếng"}, {u"tiếng Viêt Nam", u"Việt Nam"}, {u"có thễ là", u"thể"}, {u"rấtt đẹp", u"rất"}, {u"tổ chưc lại", u"chức"},
+        {u"đả làm xong", u"đã"}, {u"bạn củng thế", u"cũng"}, {u"rất nhiêù", u"nhiều"}, {u"bao giờ hki đến", u"khi"}, {u"ngày hômnay", u"hôm nay"},
+        {u"lĩnh vục mới", u"lĩnh vực"}, {u"cổng ty lớn", u"công ty"}, {u"được giãi thưởng", u"giải thưởng"}};
+    for (const auto& c : slips)
+        if (suggest(c.text) != c.want) {
+            expect(false, "goi y tu gan nhat");
+            std::printf("  [%s] -> [%s]\n", utf8(c.text).c_str(), utf8(suggest(c.text)).c_str());
+        }
+    for (const char16_t* text : {u"củng cố đội ngũ, đả kích, chia sẻ", u"dài 5 kilômét", u"cả nước cùng làm", u"mở file trên web rồi copy", u"Zürich và Curaçao",
+                                 u"Nguyễn Văn Đễ"})
+        for (const vk::SpellIssue& i : d.check(text)) {
+            expect(false, "tu dien bao nham");
+            std::printf("  [%s] -> [%s]\n", utf8(std::u16string(text).substr(i.pos, i.length)).c_str(), utf8(i.suggestion).c_str());
+        }
+    expect(d.checkTail(u"đẹp rấtt ", wrong, right) && right == u"rất", "nhac chu go sai");
+    expect(!d.checkTail(u"mở file ", wrong, right), "khong nhac tieng Anh");
     expect(suggest(u"KỶ THUẬT") == u"KỸ THUẬT", "viet hoa");
     for (const char16_t* text : good)
         for (const vk::SpellIssue& i : d.check(text))
@@ -410,6 +461,58 @@ void testSpelling() {
 
 }  // namespace
 
+void testLiveCheck() {
+    using namespace vk;
+    LiveCheck l;
+    expect(l.passage(u"xin chào").empty() && l.passage(u"how are you doing").empty() && l.passage(u"").empty(), "qua ngan hoac khong phai tieng Viet");
+    const std::u16string a = u"Câu một đây. Câu hai đây. Mình đã dành được giải ";
+    const std::u16string sent = l.passage(a);
+    expect(sent == u"Câu hai đây. Mình đã dành được giải", "gui cau dang go va cau truoc");
+    expect(l.passage(a).empty() && l.passage(a + u" ").empty(), "khong gui lai khi chua co gi moi");
+    const std::vector<AiFix> fixes = {{u"Mình đã ", u"dành", u"giành", u""}};
+    l.answered(a + u"nhất", fixes);
+    Hint h = l.next(a + u"nhất");
+    expect(h && h.right == u"giành" && a.compare(h.pos, 4, u"dành") == 0 && !l.next(a), "goi y dung cho du da go them");
+    l.answered(u"Câu khác hẳn rồi nhé", fixes);
+    expect(!l.next(u"Câu khác hẳn rồi nhé"), "chu da doi thi bo");
+    l.answered(a, fixes);
+    l.ignore(h);
+    l.answered(a, fixes);
+    expect(!l.next(a), "da bo qua thi khong nhac lai");
+    l.reset();
+    l.answered(a, fixes);
+    expect(!l.next(a), "sang cho khac thi bo cau tra loi cu");
+    expect(!hintFits(a, {a.find(u"dành") + 1, u"ành", u"x"}) && !hintFits(u"dành " + std::u16string(300, u'a'), {0, u"dành", u"x"}), "tron tu va khong qua xa");
+    LiveCheck two;
+    const std::u16string b = u"tôi xử dụng nghành này ";
+    two.passage(b);
+    two.answered(b, {{u"tôi ", u"xử dụng", u"sử dụng", u""}, {u"xử dụng ", u"nghành", u"ngành", u""}, {u"nghành ", u"này", u"dòng\nmới", u""}});
+    expect(two.next(b).right == u"ngành" && two.next(b).right == u"sử dụng" && !two.next(b), "gan con tro truoc, bo goi y co xuong dong");
+    expect(l.passage(std::u16string(400, u'a') + u" một hai ba ế").size() < 300, "cat doan dai o dau tu");
+
+    // Composer::fix: lần sửa gửi đi phải biến đúng chữ cũ thành chữ mới, và gõ tiếp vẫn bình thường
+    for (const Charset charset : {Charset::Unicode, Charset::VniWindows, Charset::Tcvn3}) {
+        Composer c;
+        c.charset = charset;
+        std::u16string screen;
+        auto put = [&](const Edit& e, char16_t ch) {
+            if (e.passThrough) { screen += ch; return; }
+            screen.erase(screen.size() - std::min(e.backspaces, screen.size()));
+            screen += e.insert;
+        };
+        for (const char ch : std::string("minhf ddax danhf dduwowcj giair ")) put(c.key(ch), ch);
+        const std::u16string before = c.recent();
+        put(c.fix(before.find(u"dành"), 4, u"giành"), 0);
+        for (const char ch : std::string("nhaats")) put(c.key(ch), ch);
+        expect(c.recent() == u"mình đã giành được giải nhất" && screen == encode(c.recent(), charset), "sua giua doan roi go tiep");
+        expect(c.fix(1000, 2, u"x").passThrough, "ngoai doan thi khong sua");
+        put(c.fix(c.recent().find(u"nhất"), 4, u"nhì"), 0);   // đang gõ dở đúng từ này
+        const Edit e = c.backspace();
+        put(e.passThrough ? Edit{1, u"", false} : e, 0);
+        expect(screen == encode(c.recent(), charset), "xoa lui sau khi sua");
+    }
+}
+
 int main() {
     testSpelling();
     testInline();
@@ -417,6 +520,7 @@ int main() {
     testVersion();
     testJson();
     testAiSpelling();
+    testLiveCheck();
     testGuide();
     testMacroExtras();
     testNewOptions();

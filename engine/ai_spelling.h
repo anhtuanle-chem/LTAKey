@@ -1,10 +1,14 @@
-// Kiểm tra chính tả bằng Claude: soạn câu hỏi, đọc câu trả lời, tìm lại vị trí lỗi trong văn bản.
+// Kiểm tra chính tả bằng AI: soạn câu hỏi, đọc câu trả lời, tìm lại vị trí lỗi trong văn bản.
 // Không gọi mạng ở đây, xem app/ai_check.
 #pragma once
 #include <string>
 #include <vector>
 
 namespace vk {
+
+// Cách nói chuyện với máy chủ. Trừ Claude, các hãng khác đều nhận kiểu "chat completions" của OpenAI,
+// chỉ khác mức ép câu trả lời theo mẫu: theo đúng mẫu, chỉ cần là JSON, hoặc không ép.
+enum class AiApi { Claude, ChatSchema, ChatJson, ChatPlain };
 
 struct AiFix {
     std::u16string before, wrong, right, reason;   // before: đoạn ngay trước chỗ sai, để biết là chỗ nào
@@ -23,9 +27,14 @@ struct AiReply {
 
 struct FoundFix { size_t pos, fix; };   // fix: chỉ số trong danh sách
 
-std::string aiRequest(const std::u16string& text, const std::string& model, bool modernTone, bool english);
+std::string aiRequest(AiApi api, const std::u16string& text, const std::string& model, bool modernTone, bool english,
+                      bool typing = false);   // typing: người dùng còn đang gõ, cần trả lời nhanh
 bool aiUsesFallback(const std::string& model);   // cần thêm header anthropic-beta
-AiReply readAiReply(int httpStatus, const std::string& body);
+AiReply readAiReply(AiApi api, int httpStatus, const std::string& body);
+// Máy chủ báo không hỗ trợ cách ép câu trả lời theo mẫu: nên hỏi lại bằng ChatPlain
+bool aiFormatRejected(int httpStatus, const std::string& body);
+// Tên các model viết được chữ trong câu trả lời của GET /models
+std::vector<std::string> readAiModels(const std::string& body);
 // Vị trí từng lỗi, xếp theo thứ tự trong văn bản. Lỗi không chắc nằm ở đâu thì bỏ, không đoán.
 std::vector<FoundFix> locateFixes(const std::u16string& text, const std::vector<AiFix>& fixes);
 

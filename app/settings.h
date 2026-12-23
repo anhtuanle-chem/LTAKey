@@ -16,6 +16,7 @@ struct Settings {
     int standardSend = 1;          // gửi cả cụm phím một lượt
     int spellCheck = 1, autoRestore = 1;
     int spellHint = 1;             // nhắc lỗi chính tả thường gặp khi gõ
+    int aiLive = 0;                // gửi câu vừa gõ cho AI soát lỗi mỗi khi ngừng gõ
     int usLayoutOnly = 0;          // tắt khi bàn phím Windows không phải US
     int suggestFix1 = 1, suggestFix2 = 0;
     int macrosEnabled = 1, macrosWhenOff = 1, macroClipboard = 0;
@@ -28,7 +29,7 @@ struct Settings {
     int f4Charset = 3;
     // Hệ thống
     int startVietnamese = 1, runAsAdmin = 0;
-    int autoUpdateCheck = 0;       // tự hỏi GitHub có bản mới không, chỉ báo
+    int autoUpdate = 1;            // mỗi lần mở tự hỏi GitHub có bản mới không
     int showSettingsOnStart = 1;   // chỉ khi người dùng tự mở, không phải khi Windows tự mở
     int sound = 0, notify = 1, popup = 1, popupPosition = 0;
     int englishUi = 0;

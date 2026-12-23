@@ -58,6 +58,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\LTAKey.exe"; Parameters: "--setup-ime"; StatusMsg: "Đang cài IME, hãy đồng ý khi Windows hỏi..."; Tasks: ime
 Filename: "{app}\LTAKey.exe"; Description: "{cm:LaunchProgram,LTAKey}"; Flags: nowait postinstall skipifsilent
+; LTAKey tự gọi trình cài đặt này khi cập nhật, xong thì mở lại
+Filename: "{app}\LTAKey.exe"; Flags: nowait; Check: Relaunching
 
 [Code]
 const
@@ -181,6 +183,16 @@ begin
   end;
   if not CloseLTAKey(Exe) then
     Result := 'Chưa đóng được LTAKey đang chạy. Hãy bấm Quay lại để thử lần nữa, hoặc thoát LTAKey từ biểu tượng khay trước.';
+end;
+
+function Relaunching: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+      Result := WizardSilent;
 end;
 
 function InitializeUninstall: Boolean;

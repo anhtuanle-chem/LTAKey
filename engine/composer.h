@@ -16,6 +16,8 @@ public:
     Edit delimiter(bool enter = false);    // Enter / Tab: chỉ trả về phần cần sửa trước phím đó
     Edit restoreWord();        // trả từ đang gõ về phím gốc; passThrough nếu không có gì để trả
     Edit backspace();
+    // Thay một đoạn trong recent(); phần sau đoạn đó được xoá lùi rồi gõ lại
+    Edit fix(size_t pos, size_t length, const std::u16string& right);
     void reset();
     bool newLine() const { return capNext_ && screen_.empty(); }   // vừa Enter, chưa gõ gì
     const std::u16string& recent() const { return screen_; }   // chữ vừa gõ, để kiểm tra chính tả

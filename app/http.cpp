@@ -11,7 +11,7 @@ using Http = std::unique_ptr<void, CloseHttp>;
 }  // namespace
 
 HttpReply https(const wchar_t* method, const wchar_t* host, const std::wstring& path, const std::wstring& headers,
-                const std::string& body, bool followRedirects, int answerSeconds) {
+                const std::string& body, bool followRedirects, int answerSeconds, size_t largest) {
     HttpReply reply;
     const Http session(WinHttpOpen(L"LTAKey", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
     if (!session) return reply;
@@ -36,7 +36,7 @@ HttpReply https(const wchar_t* method, const wchar_t* host, const std::wstring& 
         if (!WinHttpReadData(request.get(), part, sizeof(part), &got)) return reply;
         if (!got) break;
         reply.body.append(part, got);
-        if (reply.body.size() > 4 * 1024 * 1024) return reply;
+        if (reply.body.size() > largest) return reply;
     }
     reply.status = status;
     return reply;

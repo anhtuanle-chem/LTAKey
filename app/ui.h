@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,7 @@ protected:
              DWORD exStyle = 0);
     HWND label(const wchar_t* text, int x, int y, int w, int h = 20);
     HWND button(const wchar_t* text, int id, int x, int y, int w, bool isDefault = false, int h = 28);
+    void setPrimary(int id, bool on);   // nút màu nhấn
     HWND check(const wchar_t* text, int id, int x, int y, int w);
     HWND combo(int id, int x, int y, int w, int h = 28);
     void fitCombo(HWND combo, int height);
@@ -64,6 +66,9 @@ protected:
     HWND navItem(const wchar_t* text, wchar_t icon, int id, int x, int y, int w);
     // Thẻ bo góc gồm nhiều hàng. page: chỉ hiện khi page_ bằng số này, -1 là luôn hiện
     void card(int x, int y, int w, int rows, int rowHeight, int page = -1);
+    void emphasize(HWND label) { emphasized_.insert(label); }   // chữ màu nhấn
+    void setCardShown(int index, bool on);   // thẻ thứ index theo thứ tự tạo
+    int cardCount() const { return static_cast<int>(cards_.size()); }
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
     bool checked(int id) const { return IsDlgButtonChecked(hwnd_, id) == BST_CHECKED; }
     void setCheck(int id, bool on) { CheckDlgButton(hwnd_, id, on ? BST_CHECKED : BST_UNCHECKED); }
@@ -78,11 +83,11 @@ protected:
     void close() { DestroyWindow(hwnd_); }
 
     HWND hwnd_ = nullptr;
-    HFONT font_ = nullptr, bold_ = nullptr, icons_ = nullptr;
+    HFONT font_ = nullptr, bold_ = nullptr;
     int page_ = 0;
 
 private:
-    struct Card { RECT r; int rows, rowHeight, page; HWND owner; };   // owner: ô nhập nằm trong khung
+    struct Card { RECT r; int rows, rowHeight, page; HWND owner; bool hidden = false; };   // owner: ô nhập nằm trong khung
     COLORREF backOf(HWND control) const;
     void paint(HDC dc);
     void drawButton(const NMCUSTOMDRAW& d);
@@ -96,6 +101,7 @@ private:
     static LRESULT CALLBACK listProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
     std::vector<Card> cards_;
     HWND tips_ = nullptr;
+    std::set<HWND> emphasized_;
     struct KeyBox { int code; bool single, recording; ChordTracker chord; };
     std::map<int, KeyBox> keys_;
     int zoom_ = 100;

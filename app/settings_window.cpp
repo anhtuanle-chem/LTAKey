@@ -27,17 +27,19 @@ namespace {
 enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kLetterV, kOutlineV, kLetterE, kOutlineE,
-    kToneStyle, kSpelling, kMechanism, kMechanismKey, kInstallIme, kUninstallIme, kUpdateIme,
-    kZoom, kLicense, kFolder, kCheckUpdate, kGuide, kAiSettings,
+    kSpelling, kMechanismKey, kInstallIme, kUninstallIme, kConvertClipboard, kMacroTable,
+    kZoom, kLicense, kFolder, kReleases, kCheckUpdate, kInstallUpdate, kUpdateNow, kGuide, kAiSettings,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
     kThemeMode = 240,  // 3 nút: theo Windows, sáng, tối
+    kTone = 244, kMechanism = 246, kLanguage = 248,   // mỗi mục 2 nút, nút đầu là giá trị 0
     kAccent = 250,     // các ô màu nhấn
+    kFreeAi = 270,     // kFreeAi + i: hãng thứ i trong aiProviders()
     kCheck = 300       // các công tắc trong kChecks
 };
 
-enum Page { kTyping, kKeys, kApps, kLook, kSystem, kTools, kAbout, kPages };
+enum Page { kTyping, kAdvanced, kTools, kGeneral, kAbout, kPages };
 
 // Màu nhấn có sẵn. Ô đầu là màu của Windows, ô cuối do người dùng tự chọn.
 struct Accent { const wchar_t *vi, *en; COLORREF color; };
@@ -69,16 +71,19 @@ const CheckItem kChecks[] = {
     {L"Kiểm tra chính tả", L"Spell check", &Settings::spellCheck,
      L"Chỉ bỏ dấu khi các chữ ghép được thành âm tiếng Việt, nhờ vậy gõ xen tiếng Anh ít bị sai. Không sửa lỗi thay bạn.",
      L"Adds marks only when the letters can form a Vietnamese syllable, so English words are left alone more often. It does not correct mistakes."},
-    {L"Tự khôi phục phím với từ sai", L"Restore keys for invalid words", &Settings::autoRestore,
+    {L"Trả lại phím gốc khi từ sai", L"Restore keys for invalid words", &Settings::autoRestore,
      L"Khi từ vừa gõ không phải tiếng Việt, trả lại đúng các phím đã bấm. Cần bật \"Kiểm tra chính tả\".",
      L"If the word turns out not to be Vietnamese, puts back the keys you typed. Needs \"Spell check\"."},
-    {L"Nhắc lỗi chính tả khi gõ", L"Warn about misspellings while typing", &Settings::spellHint,
-     L"Gõ xong một từ hay viết sai thì hiện một ô nhỏ gợi ý cách viết đúng. Không tự sửa và không gửi gì ra ngoài.",
-     L"Shows a small hint when you type a commonly misspelled word. It never changes your text or sends anything."},
+    {L"Nhắc lỗi chính tả khi gõ", L"Warn about misspellings", &Settings::spellHint,
+     L"Gõ xong một từ sai thì hiện ô nhỏ gợi ý cách viết đúng, theo từ điển trên máy. Bấm Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua.",
+     L"Shows a hint when you misspell a word, using the built-in dictionary. Press Ctrl+Space or click it to fix the word, or keep typing to ignore it."},
+    {L"AI soát lỗi khi đang gõ", L"AI checks as you type", &Settings::aiLive,
+     L"Mỗi khi bạn ngừng gõ, câu vừa gõ được gửi tới AI đã chọn. Có lỗi thì hiện gợi ý: Ctrl+dấu cách để sửa, gõ tiếp để bỏ qua. Bỏ qua ô mật khẩu. Mỗi lần gửi tính vào lượt dùng của key.",
+     L"When you pause, the sentence you just typed goes to the chosen AI. If it finds a mistake, press Ctrl+Space to fix it or keep typing. Password boxes are skipped. Each check counts toward your key's usage."},
     {L"Nhớ chế độ V/E theo ứng dụng", L"Remember V/E per app", &Settings::rememberPerApp,
      L"Bật hay tắt tiếng Việt ở ứng dụng nào thì lần sau quay lại ứng dụng đó vẫn giữ như vậy.",
      L"Each app keeps the Vietnamese on/off state you last used in it."},
-    {L"Dùng cài đặt riêng theo ứng dụng", L"Use per-app settings", &Settings::specialCases,
+    {L"Cài đặt riêng", L"Own settings", &Settings::specialCases,
      L"Dùng danh sách quy tắc riêng: bật/tắt, bảng mã, kiểu gõ, cách gửi phím cho từng ứng dụng hoặc từng trang web theo tiêu đề. Bấm \"Danh sách\" để sửa.",
      L"Applies your own rules for each app or window title: on/off, charset, input method and how keys are sent. Click \"Edit list\" to change them."},
     {L"Chế độ game (nghỉ khi toàn màn hình)", L"Game mode (pause in full screen)", &Settings::gameMode,
@@ -102,28 +107,25 @@ const CheckItem kChecks[] = {
     {L"Bật tiếng Việt khi mở LTAKey", L"Start in Vietnamese mode", &Settings::startVietnamese,
      L"Mở LTAKey là gõ được tiếng Việt ngay. Tắt thì bắt đầu ở chế độ E.",
      L"LTAKey starts with Vietnamese on. When off, it starts in E mode."},
-    {L"Hiện cửa sổ này khi mở LTAKey", L"Show this window when opened", &Settings::showSettingsOnStart,
+    {L"Mở cửa sổ này cùng LTAKey", L"Open this window with LTAKey", &Settings::showSettingsOnStart,
      L"Hiện bảng này mỗi khi bạn tự mở LTAKey. Khi Windows tự mở lúc đăng nhập thì chỉ có biểu tượng ở khay.",
      L"Shows this window when you open LTAKey yourself. When Windows starts it at sign-in, only the tray icon appears."},
     {L"Chạy với quyền admin", L"Run as administrator", &Settings::runAsAdmin,
      L"Cần khi muốn gõ tiếng Việt trong các ứng dụng chạy bằng quyền admin. Có hiệu lực từ lần mở LTAKey sau, Windows có thể hỏi quyền.",
      L"Needed to type Vietnamese in apps that run as administrator. Applies the next time LTAKey starts, and Windows may ask for permission."},
-    {L"Giao diện tiếng Anh", L"English interface", &Settings::englishUi,
-     L"Đổi chữ trong menu và các cửa sổ sang tiếng Anh.",
-     L"Shows menus and windows in English."},
     {L"Hiện thông báo", L"Show notifications", &Settings::notify,
      L"Cho phép LTAKey báo bằng thông báo của Windows, ví dụ khi đổi bảng mã hoặc phím tắt bị trùng.",
      L"Lets LTAKey show Windows notifications, such as when the charset changes or a shortcut is taken."},
-    {L"Hiện V/E khi chuyển", L"Show V/E popup", &Settings::popup,
+    {L"Hiện ô V/E", L"Show V/E", &Settings::popup,
      L"Hiện ô chữ V hoặc E trong chốc lát mỗi khi chuyển chế độ. Chọn chỗ hiện ở ô bên cạnh.",
      L"Briefly shows V or E when the mode changes. Choose where in the box next to it."},
     {L"Âm thanh khi chuyển chế độ", L"Sound when switching mode", &Settings::sound,
      L"Phát một tiếng ngắn khi chuyển giữa V và E.",
      L"Plays a short sound when switching between V and E."},
-    {L"Cho phép gõ tắt", L"Enable macros", &Settings::macrosEnabled,
-     L"Gõ từ tắt rồi bấm dấu cách, Enter hoặc Tab để thay bằng nội dung đầy đủ. Sửa danh sách ở \"Bảng gõ tắt\".",
-     L"Type a short form, then Space, Enter or Tab to replace it with the full text. Edit the list in \"Macro table\"."},
-    {L"Vẫn gõ tắt khi tắt tiếng Việt", L"Macros also when Vietnamese is off", &Settings::macrosWhenOff,
+    {L"Bật gõ tắt", L"Enable macros", &Settings::macrosEnabled,
+     L"Gõ từ tắt rồi bấm dấu cách, Enter hoặc Tab để thay bằng nội dung đầy đủ. Bấm \"Sửa bảng\" để thêm từ.",
+     L"Type a short form, then Space, Enter or Tab to replace it with the full text. Click \"Edit table\" to add words."},
+    {L"Vẫn gõ tắt khi tắt tiếng Việt", L"Also when Vietnamese is off", &Settings::macrosWhenOff,
      L"Gõ tắt vẫn chạy khi đang ở chế độ E. Chỉ có ở cơ chế Hook.",
      L"Macros keep working in E mode. Keyboard hook only."},
     {L"Dùng clipboard khi gõ tắt", L"Use clipboard for macros", &Settings::macroClipboard,
@@ -132,9 +134,9 @@ const CheckItem kChecks[] = {
     {L"Viền quanh chữ", L"Outline around the letter", &Settings::trayOutline,
      L"Tắt thì biểu tượng ở khay chỉ có chữ V hoặc E, không có viền quanh chữ.",
      L"When off, the tray icon is just the letter V or E without an outline."},
-    {L"Tự kiểm tra bản mới", L"Check for new versions automatically", &Settings::autoUpdateCheck,
-     L"Vài giờ một lần hỏi GitHub xem có bản mới không rồi báo cho bạn. Không tự tải, không tự cài.",
-     L"Asks GitHub every few hours whether there is a new version and tells you. It never downloads or installs anything."},
+    {L"Tự kiểm tra mỗi lần mở", L"Check every time LTAKey opens", &Settings::autoUpdate,
+     L"Mỗi lần mở, và vài giờ một lần sau đó, LTAKey hỏi GitHub xem có bản mới không. Có thì hiện nút Cập nhật, chỉ cài khi bạn bấm.",
+     L"Each time it opens, and every few hours after that, LTAKey asks GitHub for a new version. If there is one, an Update button appears. It installs only when you click."},
 };
 
 const wchar_t* fnName(int i) {
@@ -142,7 +144,7 @@ const wchar_t* fnName(int i) {
         case 0: return T(L"F1  Bật tiếng Việt", L"F1  Vietnamese on");
         case 1: return T(L"F2  Tắt tiếng Việt", L"F2  Vietnamese off");
         case 2: return T(L"F3  Bảng mã Unicode", L"F3  Unicode charset");
-        case 3: return T(L"F4  Đổi bảng mã sang", L"F4  Switch charset to");
+        case 3: return T(L"F4  Bảng mã đã chọn", L"F4  Chosen charset");
         case 4: return T(L"F5  Cài đặt", L"F5  Settings");
         case 5: return T(L"F6  Công cụ chuyển mã", L"F6  Converter");
         case 6: return T(L"F7  Chuyển mã clipboard", L"F7  Convert clipboard");
@@ -166,59 +168,86 @@ namespace {
 class SettingsWindow : public Dialog {
 public:
     SettingsWindow(const Settings& s, bool autostart, SettingsActions a)
-        : settings_(s), before_(s), autostart_(autostart), actions_(std::move(a)) { current = this; }
+        : settings_(s), before_(s), autostart_(autostart), autostartBefore_(autostart), actions_(std::move(a)) { current = this; }
     ~SettingsWindow() override {
         current = nullptr;
         for (HICON icon : trayIcons_) if (icon) DestroyIcon(icon);
         if (!saved_) preview(before_);   // chưa lưu thì trả lại màu cũ
     }
     static SettingsWindow* current;
+    void refreshUpdate() { showUpdate(); }
 
 private:
-    static constexpr int kLeft = 156, kWidth = 440, kRow = 32, kPad = 12;   // cột nội dung, một hàng trong thẻ
-    static constexpr int kInner = kWidth - 2 * kPad, kEnd = kLeft + kWidth - kPad;
+    static constexpr int kX = 156, kCol = 300, kGap = 10, kWide = 2 * kCol + kGap;   // hai cột thẻ
+    static constexpr int kRow = 30, kHead = 30, kPad = 12, kInner = kCol - 2 * kPad;
+    static constexpr int kFoot = 372;   // hàng nút dưới cùng
 
-    HWND on(Page p, HWND control) {
-        pages_[p].push_back(control);
+    HWND on(HWND control) {
+        pages_[build_].push_back(control);
         return control;
     }
-    // Các hàm dưới xếp từ trên xuống, y_ là vị trí hàng kế tiếp
-    void begin(Page p) { build_ = p; y_ = 8; described_ = 0; }
-    void heading(const wchar_t* text) {
-        HWND h = on(build_, add(L"STATIC", text, SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + 2, y_, kWidth, 26));
+    // Các hàm dưới xếp từ trên xuống trong thẻ đang dựng, y_ là vị trí hàng kế tiếp
+    void begin(Page p) { build_ = p; y_ = 8; bottom_[0] = bottom_[1] = 8; }
+    void box(int column, const wchar_t* title, int height, bool wide = false) {
+        left_ = kX + column * (kCol + kGap);
+        y_ = bottom_[column];
+        end_ = left_ + (wide ? kWide : kCol) - kPad;
+        card(left_, y_, wide ? kWide : kCol, 1, height, build_);
+        bottom_[column] = y_ + height + kGap;
+        if (wide) bottom_[1 - column] = bottom_[column];
+        HWND h = on(add(L"STATIC", title, SS_NOPREFIX | SS_CENTERIMAGE, -1, left_ + kPad, y_ + 4, kInner, kHead - 4));
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
-        y_ += 26;
+        emphasize(h);
+        y_ += kHead;
         described_ = pages_[build_].size();
     }
-    void group(int rows) { card(kLeft, y_, kWidth, rows, kRow, build_); }
-    void name(const wchar_t* text, int width) {
-        on(build_, add(L"STATIC", text, SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, kLeft + kPad, y_ + 2, width, kRow - 4));
+    void rows(int column, const wchar_t* title, int count) { box(column, title, kHead + count * kRow + 6); }
+    HWND name(const wchar_t* text, int width) {
+        return on(add(L"STATIC", text, SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, left_ + kPad, y_ + 1, width, kRow - 2));
     }
     void pick(const wchar_t* text, int id, int width) {
         name(text, kInner - width - 8);
-        on(build_, combo(id, kEnd - width, y_ + 3, width, 26));
+        on(combo(id, end_ - width, y_ + 2, width, 26));
         y_ += kRow;
     }
+    // Vài nút liền nhau, chọn một
+    void choose(const wchar_t* text, int id, std::initializer_list<const wchar_t*> options, int width) {
+        const int count = static_cast<int>(options.size());
+        name(text, kInner - count * width - 8);
+        int i = 0;
+        for (const wchar_t* o : options) {
+            on(segment(o, id + i, end_ - (count - i) * width + 1, y_ + 2, width - 2, 26, !i));
+            ++i;
+        }
+        y_ += kRow;
+    }
+    int chosen(int id, int count) const {
+        for (int i = 0; i < count; ++i)
+            if (checked(id + i)) return i;
+        return 0;
+    }
+    void setChosen(int id, int count, int value) {
+        for (int i = 0; i < count; ++i) setCheck(id + i, i == value);
+    }
     void keyRow(const wchar_t* text, int id, bool single) {
-        name(text, kInner - 198);
-        on(build_, keyBox(id, kEnd - 190, y_ + 3, 190, 26, single));
+        name(text, kInner - 158);
+        on(keyBox(id, end_ - 154, y_ + 2, 154, 26, single));
         y_ += kRow;
     }
     void recordingKey(bool on) override { actions_.pauseKeys(on); }
-    void act(const wchar_t* text, const wchar_t* verb, int id, int width = 96) {
+    void act(const wchar_t* text, const wchar_t* verb, int id, int width = 84) {
         name(text, kInner - width - 8);
-        on(build_, button(verb, id, kEnd - width, y_ + 3, width, false, 26));
+        on(button(verb, id, end_ - width, y_ + 2, width, false, 26));
         y_ += kRow;
     }
-    void flag(int Settings::*member, int width = kInner) {   // width nhỏ hơn: chừa chỗ cho ô khác ở bên phải tên
+    void flag(int Settings::*member, int width = kInner) {   // width nhỏ hơn: chừa chỗ cho ô khác ở bên trái công tắc
         for (int i = 0; i < static_cast<int>(std::size(kChecks)); ++i)
             if (kChecks[i].member == member)
-                tip(on(build_, toggle(T(kChecks[i].vi, kChecks[i].en), kCheck + i, kEnd - width, y_ + 2, width, kRow - 4)),
+                tip(on(toggle(T(kChecks[i].vi, kChecks[i].en), kCheck + i, end_ - width, y_ + 1, width, kRow - 2)),
                     T(kChecks[i].tipVi, kChecks[i].tipEn));
         described_ = pages_[build_].size();
         y_ += kRow;
     }
-    void gap() { y_ += 8; }
     // Lời giải thích cho hàng vừa tạo, gồm cả tên và các ô bên phải
     void about(const wchar_t* text) {
         for (; described_ < pages_[build_].size(); ++described_) tip(pages_[build_][described_], text);
@@ -226,155 +255,200 @@ private:
 
     void build() override {
         struct { const wchar_t *vi, *en; wchar_t icon; } const nav[kPages] = {
-            {L"Gõ phím", L"Typing", 0xE765}, {L"Phím tắt", L"Shortcuts", 0xE945}, {L"Ứng dụng", L"Apps", 0xE71D},
-            {L"Giao diện", L"Appearance", 0xE790},
-            {L"Hệ thống", L"System", 0xE713}, {L"Công cụ", L"Tools", 0xE90F}, {L"Thông tin", L"About", 0xE946}};
+            {L"Gõ phím", L"Typing", 0xE765}, {L"Nâng cao", L"Advanced", 0xE9E9}, {L"Công cụ, AI", L"Tools, AI", 0xE90F},
+            {L"Cài đặt chung", L"General", 0xE713}, {L"Thông tin", L"About", 0xE946}};
         for (int i = 0; i < kPages; ++i) {
-            HWND h = navItem(T(nav[i].vi, nav[i].en), nav[i].icon, kNavItem + i, 8, 8 + i * 38, 136);
+            HWND h = navItem(T(nav[i].vi, nav[i].en), nav[i].icon, kNavItem + i, 12, 8 + i * 37, 132);
             if (!i) SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) | WS_GROUP | WS_TABSTOP);
         }
 
         buildTyping();
-        buildKeys();
-        buildApps();
-        buildLook();
-        buildSystem();
+        buildAdvanced();
         buildTools();
+        buildGeneral();
         buildAbout();
 
-        // Chỉ hiện khi IME đang cài là bản cũ
-        button(T(L"Cập nhật IME", L"Update IME"), kUpdateIme, 8, 350, 136, true);
-        tip(button(T(L"Hướng dẫn", L"Guide"), kGuide, 8, 312, 136),
+        // Báo có bản mới, hiện ở mọi trang
+        banner_ = cardCount();
+        card(12, 262, 132, 1, 68);
+        bannerText_ = add(L"STATIC", L"", SS_NOPREFIX | SS_CENTER | SS_ENDELLIPSIS, -1, 16, 270, 124, 18);
+        SendMessageW(bannerText_, WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
+        emphasize(bannerText_);
+        tip(button(L"", kUpdateNow, 20, 294, 116, true), updateTip());
+
+        tip(button(T(L"Hướng dẫn", L"Guide"), kGuide, 12, kFoot - 34, 132),
             T(L"Mở hướng dẫn cho mục đang xem. Bấm F1 cũng được.", L"Opens the guide for this page. F1 does the same."));
-        tip(button(T(L"Thoát LTAKey", L"Quit LTAKey"), kQuit, 8, 388, 136),
+        tip(button(T(L"Thoát LTAKey", L"Quit LTAKey"), kQuit, 12, kFoot, 132),
             T(L"Tắt hẳn bộ gõ. Muốn tiếp tục gõ tiếng Việt thì chỉ cần đóng cửa sổ này.", L"Stops LTAKey completely. To keep typing Vietnamese, just close this window."));
-        tip(button(T(L"Mặc định", L"Defaults"), kDefaults, kLeft, 388, 92),
+        tip(button(T(L"Mặc định", L"Defaults"), kDefaults, kX, kFoot, 92),
             T(L"Đưa mọi mục về giá trị ban đầu. Chỉ có hiệu lực khi bấm Lưu.", L"Resets every option. Takes effect only when you click Save."));
-        button(T(L"Lưu", L"Save"), IDOK, kLeft + kWidth - 192, 388, 92, true);
-        button(T(L"Huỷ", L"Cancel"), IDCANCEL, kLeft + kWidth - 92, 388, 92);
-        showIme();
+        button(T(L"Lưu", L"Save"), IDOK, kX + kWide - 192, kFoot, 92, true);
+        button(T(L"Huỷ", L"Cancel"), IDCANCEL, kX + kWide - 92, kFoot, 92);
         load();
+        showAi();
+        showUpdate();
         showPage(0);
     }
 
     void buildTyping() {
         begin(kTyping);
-        group(4);
-        pick(T(L"Bảng mã", L"Charset"), kCharset, 250);
-        about(T(L"Cách lưu chữ có dấu. Để Unicode cho hầu hết mọi việc. Chỉ chọn TCVN3 hoặc VNI khi văn bản dùng font cũ như .VnTime, VNI-Times.",
-                L"How accented letters are stored. Keep Unicode for almost everything. Use TCVN3 or VNI only with old fonts such as .VnTime or VNI-Times."));
-        tip(on(kTyping, button(T(L"Sửa phím", L"Edit keys"), kEditKeyMap, kEnd - 250 - 88, y_ + 3, 80, false, 26)),
+        rows(0, T(L"Cách gõ", L"Typing"), 6);
+        tip(on(button(T(L"Sửa", L"Edit"), kEditKeyMap, end_ - 224, y_ + 2, 46, false, 26)),
             T(L"Chọn phím nào ra dấu nào cho kiểu gõ tự định nghĩa.", L"Choose which key makes which mark in the custom input method."));
-        described_ = pages_[kTyping].size();
-        pick(T(L"Kiểu gõ", L"Input method"), kMethod, 250);
+        described_ = pages_[build_].size();
+        name(T(L"Kiểu gõ", L"Method"), 50);
+        on(combo(kMethod, end_ - 172, y_ + 2, 172, 26));
+        y_ += kRow;
         about(T(L"Phím dùng để bỏ dấu. Telex dùng chữ: s f r x j là sắc huyền hỏi ngã nặng, aa ra â, dd ra đ. VNI dùng số: 1 đến 5 là dấu, a6 ra â, d9 ra đ.",
                 L"Which keys make the marks. Telex uses letters: s f r x j for tones, aa for â, dd for đ. VNI uses digits: 1 to 5 for tones, a6 for â, d9 for đ."));
-        pick(T(L"Cơ chế", L"Mechanism"), kMechanism, 250);
-        about(T(L"Hook: dùng ngay, hợp với đa số máy. IME: Windows đưa phím thẳng cho bộ gõ, hợp khi một ứng dụng gõ bằng Hook bị lỗi. IME phải cài trong mục Hệ thống trước.",
-                L"Hook works at once and suits most computers. The IME gets keys directly from Windows and helps when an app misbehaves with the hook. Install it on the System page first."));
-        pick(T(L"Đặt dấu", L"Tones"), kToneStyle, 250);
-        about(T(L"Vị trí dấu ở các vần như oa, oe, uy. Cả hai cách đều đúng, hãy chọn theo thói quen hoặc quy định nơi bạn làm việc.",
-                L"Where the tone goes in oa, oe and uy. Both are correct, so follow your habit or your workplace."));
-        addItem(kMechanism, T(L"Hook bàn phím (không cần cài)", L"Keyboard hook (no installation)"));
-        addItem(kMechanism, T(L"IME của Windows (cần cài một lần)", L"Windows IME (installed once)"));
-        addItem(kToneStyle, T(L"Kiểu cũ (hòa, thủy)", L"Old style (hòa, thủy)"));
-        addItem(kToneStyle, T(L"Kiểu mới (hoà, thuỷ)", L"New style (hoà, thuỷ)"));
+        pick(T(L"Bảng mã", L"Charset"), kCharset, 172);
+        about(T(L"Cách lưu chữ có dấu. Để Unicode cho hầu hết mọi việc. Chỉ chọn TCVN3 hoặc VNI khi văn bản dùng font cũ như .VnTime, VNI-Times.",
+                L"How accented letters are stored. Keep Unicode for almost everything. Use TCVN3 or VNI only with old fonts such as .VnTime or VNI-Times."));
+        choose(T(L"Đặt dấu", L"Tones"), kTone, {T(L"Cũ: hòa", L"Old: hòa"), T(L"Mới: hoà", L"New: hoà")}, 86);
+        about(T(L"Vị trí dấu ở các vần như oa, oe, uy: hòa, thủy hay hoà, thuỷ. Cả hai cách đều đúng, hãy chọn theo thói quen hoặc quy định nơi bạn làm việc.",
+                L"Where the tone goes in oa, oe and uy: hòa, thủy or hoà, thuỷ. Both are correct, so follow your habit or your workplace."));
+        choose(T(L"Cơ chế", L"Mechanism"), kMechanism, {L"Hook", L"IME"}, 86);
+        about(T(L"Hook: dùng ngay, hợp với đa số máy. IME của Windows: Windows đưa phím thẳng cho bộ gõ, hợp khi một ứng dụng gõ bằng Hook bị lỗi. IME phải cài một lần, nút cài ở ngay dưới.",
+                L"Hook works at once and suits most computers. With the Windows IME, Windows passes keys straight to LTAKey, which helps when an app misbehaves with the hook. The IME is installed once, using the button below."));
+        imeLabel_ = name(L"", kInner - 160);
+        on(button(L"", kInstallIme, end_ - 154, y_ + 2, 96, true, 26));
+        on(button(T(L"Gỡ", L"Remove"), kUninstallIme, end_ - 52, y_ + 2, 52, false, 26));
+        about(T(L"Phần cần có để dùng cơ chế IME. Cài, cập nhật hoặc gỡ đều phải có quyền admin. Dùng cơ chế Hook thì không cần cài.",
+                L"Needed for the IME mechanism. Installing, updating or removing it requires administrator permission. The hook does not need it."));
+        y_ += kRow;
+        flag(&Settings::startVietnamese);
         for (int i = 0; i < kCharsetCount; ++i) addItem(kCharset, kCharsets[i]);
         for (int i = 0; i < kMethodCount; ++i) addItem(kMethod, kMethods[i]);
-        gap();
-        group(6);
+
+        rows(1, T(L"Chính tả và bỏ dấu", L"Spelling and marks"), 6);
         for (auto m : {&Settings::spellCheck, &Settings::autoRestore, &Settings::spellHint, &Settings::freeMarking,
                        &Settings::autoCapitalize, &Settings::foreignConsonants})
             flag(m);
-    }
 
-    void buildKeys() {
-        begin(kKeys);
-        group(3);
+        rows(0, T(L"Gõ tắt", L"Macros"), 3);
+        tip(on(button(T(L"Sửa bảng", L"Edit table"), kEditMacros, end_ - 48 - 84, y_ + 2, 80, false, 26)),
+            T(L"Danh sách từ tắt và nội dung thay thế. Nội dung có thể chèn ngày giờ và đặt sẵn chỗ con trỏ.", L"Your short forms and their full text. Macros can insert the date and place the cursor."));
+        for (auto m : {&Settings::macrosEnabled, &Settings::macrosWhenOff, &Settings::macroClipboard}) flag(m);
+
+        rows(1, T(L"Phím tắt", L"Shortcuts"), 3);
         keyRow(T(L"Chuyển V/E", L"Switch V/E"), kHotkey, false);
         about(T(L"Bấm vào ô rồi bấm tổ hợp phím mới. Delete để bỏ, Esc để giữ phím cũ. Dùng ở mọi nơi để bật hoặc tắt tiếng Việt.",
                 L"Click the box, then press the new shortcut. Delete removes it, Esc keeps the old one. It turns Vietnamese on or off anywhere."));
         keyRow(T(L"Chuyển Hook/IME", L"Switch hook/IME"), kMechanismKey, false);
         about(T(L"Đổi nhanh giữa cơ chế Hook và IME. Chỉ có tác dụng khi đã cài IME.", L"Switches between the hook and the IME. Works only when the IME is installed."));
-        keyRow(T(L"Trả từ về phím gốc", L"Restore typed keys"), kRestoreKey, true);
+        keyRow(T(L"Trả về phím gốc", L"Restore typed keys"), kRestoreKey, true);
         about(T(L"Bấm phím này khi đang gõ dở một từ để trả lại đúng các phím đã gõ, ví dụ \"tét\" về \"test\". Nên chọn phím ít dùng như Esc hay Pause.",
                 L"Press it in the middle of a word to get back the keys you typed, for example \"tét\" back to \"test\". Choose a rarely used key such as Esc or Pause."));
-        gap();
+    }
 
-        heading(T(L"Phím chức năng", L"Function keys"));
-        group(2);
-        name(T(L"Bấm cùng", L"Together with"), 120);
+    void buildAdvanced() {
+        begin(kAdvanced);
+        rows(0, T(L"Theo ứng dụng", L"Per app"), 4);
+        tip(on(button(T(L"Danh sách", L"Edit list"), kEditApps, end_ - 48 - 84, y_ + 2, 80, false, 26)),
+            T(L"Thêm ứng dụng và chọn cách gõ riêng cho từng ứng dụng.", L"Add apps and choose how typing works in each one."));
+        for (auto m : {&Settings::specialCases, &Settings::rememberPerApp, &Settings::gameMode, &Settings::usLayoutOnly}) flag(m);
+        rows(1, T(L"Tương thích của cơ chế Hook", L"Hook compatibility"), 4);
+        for (auto m : {&Settings::standardSend, &Settings::suggestFix1, &Settings::suggestFix2, &Settings::clipboardSend}) flag(m);
+
+        box(0, T(L"Phím chức năng", L"Function keys"), kHead + kRow + 4 * 28 + 10, true);
+        name(T(L"Bấm cùng", L"Together with"), 88);
         const wchar_t* mods[] = {L"Ctrl", L"Shift", L"Alt", L"Win"};
-        for (int i = 0; i < 4; ++i) on(kKeys, check(mods[i], kModifier + i, kEnd - 260 + i * 66, y_ + 5, 62));
+        for (int i = 0; i < 4; ++i) on(check(mods[i], kModifier + i, left_ + kPad + 92 + i * 60, y_ + 4, 58));
         about(T(L"Các phím giữ cùng F1 đến F12. Mặc định là Ctrl+Shift+Alt để không đụng phím của ứng dụng khác.",
                 L"Keys held together with F1 to F12. Ctrl+Shift+Alt is the default, so other apps are not affected."));
-        y_ += kRow;
-        on(kKeys, check(fnName(3), kFn + 3, kLeft + kPad, y_ + 5, 220));
-        on(kKeys, combo(kF4Charset, kEnd - 190, y_ + 3, 190, 26));
+        on(add(L"STATIC", T(L"F4 đổi sang", L"F4 switches to"), SS_NOPREFIX | SS_CENTERIMAGE | SS_RIGHT, -1, end_ - 260, y_ + 1, 100, kRow - 2));
+        on(combo(kF4Charset, end_ - 154, y_ + 2, 154, 26));
         for (int i = 0; i < kCharsetCount; ++i) addItem(kF4Charset, kCharsets[i]);
-        about(T(L"Chuyển ngay sang bảng mã chọn ở bên phải. F3 đưa về Unicode.", L"Switches to the charset chosen on the right. F3 goes back to Unicode."));
-        y_ += kRow;
-        gap();
-        const int top = y_;
-        card(kLeft, top, kWidth, 1, 6 * 26 + 12, kKeys);
-        for (int i = 0, n = 0; i < 12; ++i) {
-            if (i == 3) continue;   // F4 có thêm ô chọn, đã ở hàng trên
-            on(kKeys, check(fnName(i), kFn + i, kLeft + kPad + (n / 6) * 212, top + 8 + (n % 6) * 26, 208));
-            ++n;
-        }
+        about(T(L"Bảng mã mà phím F4 chuyển sang. F3 đưa về Unicode.", L"The charset that F4 switches to. F3 goes back to Unicode."));
+        y_ += kRow + 2;
+        for (int i = 0; i < 12; ++i) on(check(fnName(i), kFn + i, left_ + kPad + (i / 4) * 198, y_ + (i % 4) * 28, 192));
         about(T(L"Đánh dấu những phím bạn muốn dùng. Bấm cùng các phím đã chọn ở trên.", L"Tick the keys you want to use, together with the keys chosen above."));
     }
 
-    void buildApps() {
-        begin(kApps);
-        group(4);
-        tip(on(kApps, button(T(L"Danh sách", L"Edit list"), kEditApps, kEnd - 48 - 96, y_ + 3, 88, false, 26)),
-            T(L"Thêm ứng dụng và chọn cách gõ riêng cho từng ứng dụng.", L"Add apps and choose how typing works in each one."));
-        flag(&Settings::specialCases);
-        for (auto m : {&Settings::rememberPerApp, &Settings::gameMode, &Settings::usLayoutOnly}) flag(m);
-        gap();
-        heading(T(L"Tương thích của cơ chế Hook", L"Keyboard hook compatibility"));
-        group(4);
-        for (auto m : {&Settings::standardSend, &Settings::suggestFix1, &Settings::suggestFix2, &Settings::clipboardSend}) flag(m);
+    void buildTools() {
+        begin(kTools);
+        const wchar_t* open = T(L"Mở", L"Open");
+        rows(0, T(L"Trợ lý AI", L"AI assistant"), 3);
+        aiLabel_ = name(L"", kInner - 92);
+        on(button(L"", kAiSettings, end_ - 84, y_ + 2, 84, false, 26));
+        y_ += kRow;
+        about(T(L"Chọn Gemini, ChatGPT, Claude hoặc AI khác, nhập API key và chọn model.", L"Choose Gemini, ChatGPT, Claude or another AI, enter its API key and pick a model."));
+        act(T(L"Soát văn bản, nên dùng AI", L"Check a text, AI is best"), open, kSpelling);
+        about(T(L"Dán một đoạn văn để tìm lỗi chính tả. AI chính xác nhất vì hiểu nghĩa của câu. Từ điển trên máy nhanh, không cần mạng, nhưng bỏ sót nhiều hơn.",
+                L"Paste a text to find misspellings. AI is the most accurate because it understands the sentence. The built-in dictionary is fast and offline but misses more."));
+        flag(&Settings::aiLive);
+        rows(1, T(L"Văn bản", L"Text"), 3);
+        act(T(L"Chuyển mã tiếng Việt", L"Vietnamese converter"), open, kConverter);
+        about(T(L"Đổi văn bản giữa Unicode, TCVN3, VNI và các bảng mã khác, đổi chữ hoa thường, bỏ dấu. Dùng được với clipboard và file .txt.",
+                L"Converts text between Unicode, TCVN3, VNI and other charsets, changes letter case and removes marks. Works on the clipboard and .txt files."));
+        act(T(L"Chuyển mã clipboard", L"Convert the clipboard"), T(L"Chuyển", L"Convert"), kConvertClipboard);
+        about(T(L"Đổi ngay chữ trong clipboard theo hai bảng mã đã chọn trong \"Chuyển mã tiếng Việt\".", L"Converts the clipboard text at once, using the charsets chosen in \"Vietnamese converter\"."));
+        act(T(L"Bảng gõ tắt", L"Macro table"), open, kMacroTable);
+        about(T(L"Danh sách từ tắt và nội dung thay thế.", L"Your short forms and their full text."));
+
+        // Lối đi thẳng tới các hãng cho dùng miễn phí
+        box(0, T(L"AI có gói miễn phí", L"AI with a free tier"), kHead + 4 * kRow + 6, true);
+        const wchar_t* use = T(L"Thiết lập", L"Set up");
+        const auto& all = aiProviders();
+        for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+            if (!all[i].free) continue;
+            on(add(L"STATIC", all[i].name, SS_NOPREFIX | SS_CENTERIMAGE, -1, left_ + kPad, y_ + 1, 100, kRow - 2));
+            on(add(L"STATIC", T(all[i].shortVi, all[i].shortEn), SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, left_ + kPad + 104, y_ + 1, kWide - 2 * kPad - 200, kRow - 2));
+            on(button(use, kFreeAi + i, end_ - 84, y_ + 2, 84, false, 26));
+            about(T(all[i].noteVi, all[i].noteEn));
+            y_ += kRow;
+        }
+        on(add(L"STATIC", T(L"ChatGPT, Claude, DeepSeek, Mistral và Grok cũng dùng được, nhưng API của các hãng này tính phí.",
+                            L"ChatGPT, Claude, DeepSeek, Mistral and Grok also work, but their APIs are paid."), SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, left_ + kPad, y_ + 1, kWide - 2 * kPad, kRow - 2));
+        about(T(L"Gói ChatGPT Plus hay Claude Pro không gồm API, API được tính tiền riêng.", L"ChatGPT Plus and Claude Pro do not include the API, which is billed separately."));
     }
 
-    void buildLook() {
-        begin(kLook);
-        group(4);
-        name(T(L"Chế độ màu", L"Color mode"), 140);
-        const wchar_t* modes[] = {T(L"Theo Windows", L"Windows"), T(L"Sáng", L"Light"), T(L"Tối", L"Dark")};
-        for (int i = 0, x = kEnd - 244; i < 3; ++i) {
-            const int w = i ? 68 : 104;
-            on(kLook, segment(modes[i], kThemeMode + i, x, y_ + 3, w, 26, !i));
-            x += w + 2;
-        }
-        about(T(L"Màu nền các cửa sổ của LTAKey. \"Theo Windows\" sẽ tự đổi sáng tối cùng máy.", L"Colors of LTAKey's windows. \"Windows\" follows the system's light or dark mode."));
+    void buildGeneral() {
+        begin(kGeneral);
+        rows(0, T(L"Khởi động và thông báo", L"Startup and notifications"), 6);
+        on(toggle(T(L"Khởi động cùng Windows", L"Start with Windows"), kAutostart, left_ + kPad, y_ + 1, kInner, kRow - 2));
+        about(T(L"Tự chạy LTAKey khi bạn đăng nhập, chỉ hiện biểu tượng ở khay.", L"Runs LTAKey when you sign in, showing only the tray icon."));
         y_ += kRow;
-        accentLabel_ = on(kLook, add(L"STATIC", L"", SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + kPad, y_ + 2, 168, kRow - 4));
+        for (auto m : {&Settings::showSettingsOnStart, &Settings::runAsAdmin, &Settings::notify}) flag(m);
+        tip(on(combo(kPopupPosition, end_ - 48 - 124, y_ + 2, 120, 26)), T(L"Chỗ hiện ô V/E và lời nhắc chính tả.", L"Where the V/E popup and spelling hints appear."));
+        flag(&Settings::popup);
+        for (const wchar_t* p : {T(L"Dưới phải", L"Bottom right"), T(L"Dưới trái", L"Bottom left"),
+                                 T(L"Trên phải", L"Top right"), T(L"Giữa", L"Center"), T(L"Cạnh chuột", L"Near mouse")})
+            addItem(kPopupPosition, p);
+        flag(&Settings::sound);
+
+        rows(1, T(L"Giao diện", L"Appearance"), 4);
+        choose(T(L"Ngôn ngữ", L"Language"), kLanguage, {L"Tiếng Việt", L"English"}, 86);
+        about(T(L"Ngôn ngữ của menu và các cửa sổ LTAKey. Có hiệu lực khi mở lại cửa sổ.", L"Language of LTAKey's menus and windows. Reopen the window to see it."));
+        choose(T(L"Chủ đề", L"Theme"), kThemeMode, {T(L"Máy", L"System"), T(L"Sáng", L"Light"), T(L"Tối", L"Dark")}, 58);
+        about(T(L"Màu nền các cửa sổ của LTAKey. \"Máy\" sẽ tự đổi sáng tối cùng Windows.", L"Colors of LTAKey's windows. \"System\" follows Windows' light or dark mode."));
+        name(T(L"Màu nhấn", L"Accent"), 60);
         for (int i = 0; i < kAccentCount; ++i)
-            on(kLook, swatch(T(kAccents[i].vi, kAccents[i].en), kAccent + i, kEnd - kAccentCount * 27 + 1 + i * 27, y_ + 3, 26, 26,
-                             kAccents[i].color, true, !i));
+            on(swatch(T(kAccents[i].vi, kAccents[i].en), kAccent + i, end_ - kAccentCount * 23 + i * 23, y_ + 4, 22, 22, kAccents[i].color, true, !i));
         about(T(L"Màu của công tắc và nút chính. Ô đầu theo màu của Windows, ô cuối để tự chọn màu.", L"Color of switches and main buttons. The first follows Windows, the last lets you pick any color."));
         y_ += kRow;
-        pick(T(L"Cỡ cửa sổ (từ lần mở sau)", L"Window size (next time)"), kZoom, 110);
+        pick(T(L"Cỡ cửa sổ", L"Window size"), kZoom, 88);
         about(T(L"Phóng to chữ và nút trong các cửa sổ của LTAKey. Có hiệu lực khi mở lại cửa sổ.", L"Enlarges text and buttons in LTAKey's windows. Reopen the window to see it."));
         for (const int z : kZooms) addItem(kZoom, (std::to_wstring(z) + L"%").c_str());
-        flag(&Settings::englishUi);
-        gap();
-        heading(T(L"Biểu tượng khay và ô V/E", L"Tray icon and V/E popup"));
-        group(3);
+
+        rows(0, T(L"Dữ liệu của bạn", L"Your data"), 1);
+        act(T(L"Cài đặt, gõ tắt, ứng dụng", L"Settings, macros, apps"), T(L"Mở thư mục", L"Open folder"), kFolder, 100);
+        about(T(L"Mở thư mục chứa LTAKey.exe, settings.ini, macro.txt và apps.txt. Chép các file này để sao lưu.",
+                L"Opens the folder with LTAKey.exe, settings.ini, macro.txt and apps.txt. Copy these files to back them up."));
+
+        rows(1, T(L"Biểu tượng khay và ô V/E", L"Tray icon and V/E popup"), 3);
         flag(&Settings::trayOutline);
-        trayRow(0, T(L"Khi gõ tiếng Việt", L"Vietnamese on"), kLetterV, kOutlineV);
-        trayRow(1, T(L"Khi tắt tiếng Việt", L"Vietnamese off"), kLetterE, kOutlineE);
+        trayRow(0, T(L"Tiếng Việt", L"Vietnamese"), kLetterV, kOutlineV);
+        trayRow(1, T(L"Tiếng Anh", L"English"), kLetterE, kOutlineE);
     }
     void trayRow(int i, const wchar_t* text, int letter, int outline) {
-        iconBox_[i] = on(kLook, add(L"STATIC", L"", SS_ICON | SS_REALSIZECONTROL, -1, kLeft + kPad, y_ + 5, 22, 22));
+        iconBox_[i] = on(add(L"STATIC", L"", SS_ICON | SS_REALSIZECONTROL, -1, left_ + kPad, y_ + 4, 22, 22));
         const DWORD style = SS_NOPREFIX | SS_CENTERIMAGE;
-        on(kLook, add(L"STATIC", text, style, -1, kLeft + kPad + 32, y_ + 2, 170, kRow - 4));
-        on(kLook, add(L"STATIC", T(L"Chữ", L"Letter"), style | SS_RIGHT, -1, kEnd - 196, y_ + 2, 44, kRow - 4));
-        on(kLook, swatch(T(L"Màu chữ", L"Letter color"), letter, kEnd - 144, y_ + 6, 40, 20, 0, false));
-        outlineParts_[i * 2] = on(kLook, add(L"STATIC", T(L"Viền", L"Outline"), style | SS_RIGHT, -1, kEnd - 96, y_ + 2, 48, kRow - 4));
-        outlineParts_[i * 2 + 1] = on(kLook, swatch(T(L"Màu viền", L"Outline color"), outline, kEnd - 40, y_ + 6, 40, 20, 0, false));
+        on(add(L"STATIC", text, style, -1, left_ + kPad + 30, y_ + 1, 76, kRow - 2));
+        on(add(L"STATIC", T(L"Chữ", L"Letter"), style | SS_RIGHT, -1, end_ - 166, y_ + 1, 40, kRow - 2));
+        on(swatch(T(L"Màu chữ", L"Letter color"), letter, end_ - 120, y_ + 5, 34, 20, 0, false));
+        outlineParts_[i * 2] = on(add(L"STATIC", T(L"Viền", L"Outline"), style | SS_RIGHT, -1, end_ - 84, y_ + 1, 44, kRow - 2));
+        outlineParts_[i * 2 + 1] = on(swatch(T(L"Màu viền", L"Outline color"), outline, end_ - 34, y_ + 5, 34, 20, 0, false));
         about(T(L"Bấm vào ô màu để đổi màu chữ và màu viền. Màu viền cũng là màu nền của ô V/E hiện lên khi chuyển chế độ.",
                 L"Click a color to change the letter and the outline. The outline color is also the background of the V/E popup."));
         y_ += kRow;
@@ -396,9 +470,8 @@ private:
         if (chosen == kOwnAccent) ownAccent_ = settings_.accentColor;
         setSwatch(kAccent, systemAccent());
         setSwatch(kAccent + kOwnAccent, static_cast<COLORREF>(ownAccent_));
-        for (int i = 0; i < kAccentCount; ++i) setCheck(kAccent + i, i == chosen);
-        for (int i = 0; i < 3; ++i) setCheck(kThemeMode + i, i == settings_.themeMode);
-        SetWindowTextW(accentLabel_, (std::wstring(T(L"Màu nhấn: ", L"Accent: ")) + T(kAccents[chosen].vi, kAccents[chosen].en)).c_str());
+        setChosen(kAccent, kAccentCount, chosen);
+        setChosen(kThemeMode, 3, settings_.themeMode);
 
         const int colors[2][2] = {{settings_.letterV, settings_.outlineV}, {settings_.letterE, settings_.outlineE}};
         const int ids[2][2] = {{kLetterV, kOutlineV}, {kLetterE, kOutlineE}};
@@ -419,102 +492,112 @@ private:
         showLook();
     }
 
-    void buildSystem() {
-        begin(kSystem);
-        group(4);
-        on(kSystem, toggle(T(L"Khởi động cùng Windows", L"Start with Windows"), kAutostart, kLeft + kPad, y_ + 2, kInner, kRow - 4));
-        about(T(L"Tự chạy LTAKey khi bạn đăng nhập, chỉ hiện biểu tượng ở khay.", L"Runs LTAKey when you sign in, showing only the tray icon."));
-        y_ += kRow;
-        for (auto m : {&Settings::startVietnamese, &Settings::showSettingsOnStart, &Settings::runAsAdmin})
-            flag(m);
-        gap();
-        group(3);
-        flag(&Settings::notify);
-        tip(on(kSystem, combo(kPopupPosition, kEnd - 48 - 118, y_ + 3, 110, 26)), T(L"Chỗ hiện ô V/E và lời nhắc chính tả.", L"Where the V/E popup and spelling hints appear."));
-        flag(&Settings::popup);
-        for (const wchar_t* p : {T(L"Dưới phải", L"Bottom right"), T(L"Dưới trái", L"Bottom left"),
-                                 T(L"Trên phải", L"Top right"), T(L"Giữa", L"Center"), T(L"Cạnh chuột", L"Near mouse")})
-            addItem(kPopupPosition, p);
-        flag(&Settings::sound);
-        gap();
-        group(1);
-        imeLabel_ = on(kSystem, add(L"STATIC", L"", SS_NOPREFIX | SS_CENTERIMAGE, -1, kLeft + kPad, y_ + 2, 220, kRow - 4));
-        on(kSystem, button(L"", kInstallIme, kEnd - 176, y_ + 3, 96, false, 26));
-        on(kSystem, button(T(L"Gỡ", L"Remove"), kUninstallIme, kEnd - 72, y_ + 3, 72, false, 26));
-        about(T(L"Phần cần có để dùng cơ chế IME. Cài hoặc gỡ đều phải có quyền admin. Dùng cơ chế Hook thì không cần cài.",
-                L"Needed for the IME mechanism. Installing or removing it requires administrator permission. The hook does not need it."));
-    }
-
-    void buildTools() {
-        begin(kTools);
-        heading(T(L"Gõ tắt", L"Macros"));
-        group(4);
-        for (auto m : {&Settings::macrosEnabled, &Settings::macrosWhenOff, &Settings::macroClipboard}) flag(m);
-        const wchar_t* open = T(L"Mở", L"Open");
-        act(T(L"Bảng gõ tắt", L"Macro table"), open, kEditMacros);
-        about(T(L"Danh sách từ tắt và nội dung thay thế. Nội dung có thể chèn ngày giờ và đặt sẵn chỗ con trỏ.", L"Your short forms and their full text. Macros can insert the date and place the cursor."));
-        gap();
-        heading(T(L"Văn bản", L"Text"));
-        group(3);
-        act(T(L"Chuyển mã tiếng Việt", L"Vietnamese converter"), open, kConverter);
-        about(T(L"Đổi văn bản giữa Unicode, TCVN3, VNI và các bảng mã khác, đổi chữ hoa thường, bỏ dấu. Dùng được với clipboard và file .txt.",
-                L"Converts text between Unicode, TCVN3, VNI and other charsets, changes letter case and removes marks. Works on the clipboard and .txt files."));
-        act(T(L"Kiểm tra chính tả văn bản", L"Check spelling of a text"), open, kSpelling);
-        about(T(L"Dán một đoạn văn để tìm lỗi chính tả, bằng từ điển trên máy hoặc bằng AI.", L"Paste a text to find misspellings, with the built-in dictionary or with AI."));
-        act(T(L"AI kiểm tra chính tả", L"AI spelling check"), T(L"Cài đặt", L"Set up"), kAiSettings);
-        about(T(L"Nhập API key của Anthropic và chọn model Claude để kiểm tra chính tả theo ngữ cảnh.", L"Enter an Anthropic API key and choose the Claude model for checking spelling in context."));
-    }
-
     void buildAbout() {
         begin(kAbout);
-        group(4);
-        name(L"LTAKey " LTAKEY_WIDE(LTAKEY_VERSION) L"  \u00B7  LTA", kInner - 148);
-        SendMessageW(pages_[kAbout].back(), WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
-        on(kAbout, button(L"", kCheckUpdate, kEnd - 140, y_ + 3, 140, false, 26));
-        showChecking(false);
-        about(T(L"Hỏi GitHub số phiên bản mới nhất. Không gửi thông tin nào về bạn.", L"Asks GitHub for the latest version number. Nothing about you is sent."));
+        rows(0, L"LTAKey", 4);
+        HWND logo = on(add(L"STATIC", L"", SS_ICON | SS_REALSIZECONTROL, -1, left_ + kPad, y_ + 5, 48, 48));
+        SendMessageW(logo, STM_SETICON, reinterpret_cast<WPARAM>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, px(48), px(48), LR_SHARED)), 0);
+        const int text = left_ + kPad + 60;
+        SendMessageW(on(add(L"STATIC", T(L"Phiên bản " LTAKEY_WIDE(LTAKEY_VERSION), L"Version " LTAKEY_WIDE(LTAKEY_VERSION)), SS_NOPREFIX, -1, text, y_ + 10, kInner - 60, 19)),
+                     WM_SETFONT, reinterpret_cast<WPARAM>(bold_), FALSE);
+        on(add(L"STATIC", T(L"Bộ gõ tiếng Việt của LTA", L"Vietnamese input method by LTA"), SS_NOPREFIX, -1, text, y_ + 31, kInner - 60, 19));
+        y_ += 2 * kRow;
+        act(T(L"Giấy phép GPL, miễn phí", L"Free software (GPL)"), T(L"Giấy phép", L"License"), kLicense);
+        about(T(L"Phần mềm tự do GPL-2.0-or-later, không kèm bảo hành.", L"Free software under GPL-2.0-or-later, with no warranty."));
+        act(T(L"Các bản đã phát hành", L"All releases"), T(L"Mở trang", L"Open page"), kReleases);
+        about(T(L"Mở trang phát hành của LTAKey trên GitHub.", L"Opens LTAKey's releases page on GitHub."));
+
+        rows(1, T(L"Cập nhật", L"Updates"), 4);
+        updateLabel_ = on(add(L"STATIC", L"", SS_NOPREFIX, -1, left_ + kPad, y_ + 5, kInner, 2 * kRow - 8));
+        y_ += 2 * kRow;
+        on(button(L"", kCheckUpdate, left_ + kPad, y_ + 1, 134, false, 28));
+        tip(on(button(L"", kInstallUpdate, end_ - 134, y_ + 1, 134, true, 28)), updateTip());
+        tip(kCheckUpdate, T(L"Hỏi GitHub số phiên bản mới nhất. Không gửi thông tin nào về bạn.", L"Asks GitHub for the latest version number. Nothing about you is sent."));
         y_ += kRow;
-        flag(&Settings::autoUpdateCheck);
-        act(T(L"Phần mềm tự do GPL-2.0-or-later, không bảo hành", L"Free software, GPL-2.0-or-later, no warranty"), T(L"Giấy phép", L"License"), kLicense);
-        act(T(L"Cài đặt, bảng gõ tắt và danh sách ứng dụng", L"Settings, macros and app list"), T(L"Mở thư mục", L"Open folder"), kFolder, 104);
-        about(T(L"Mở thư mục chứa LTAKey.exe, settings.ini, macro.txt và apps.txt. Chép các file này để sao lưu.",
-                L"Opens the folder with LTAKey.exe, settings.ini, macro.txt and apps.txt. Copy these files to back them up."));
-        gap();
-        heading(T(L"Ghi công", L"Credits"));
-        group(3);
+        flag(&Settings::autoUpdate);
+
+        box(0, T(L"Ghi công và riêng tư", L"Credits and privacy"), kHead + 3 * 24 + 8, true);
         const wchar_t* credits[] = {T(L"Engine gõ: ukengine của UniKey, tác giả Phạm Kim Long", L"Typing engine: ukengine from UniKey, by Pham Kim Long"),
                                     T(L"Từ điển chính tả: danh sách từ của Hồ Ngọc Đức", L"Spelling dictionary: word list by Ho Ngoc Duc"),
-                                    T(L"Chữ bạn gõ không bị ghi lại. AI chỉ nhận văn bản khi bạn bấm nút", L"Typing is never recorded. The AI gets text only when you ask")};
+                                    T(L"Chữ bạn gõ không bị ghi lại. Văn bản chỉ tới AI khi bạn bấm nút hoặc bật AI soát lỗi khi gõ.",
+                                      L"What you type is never recorded. Text reaches the AI only if you click the button or turn on checking as you type.")};
         for (const wchar_t* c : credits) {
-            name(c, kInner);
-            y_ += kRow;
+            on(add(L"STATIC", c, SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, left_ + kPad, y_, kWide - 2 * kPad, 22));
+            y_ += 24;
         }
     }
-    void showChecking(bool busy) {
-        SetWindowTextW(item(kCheckUpdate), busy ? T(L"Đang kiểm tra...", L"Checking...") : T(L"Kiểm tra cập nhật", L"Check for updates"));
+    static const wchar_t* updateTip() {
+        return T(L"Tải trình cài đặt từ GitHub, kiểm tra chữ ký, cài đè rồi mở lại LTAKey. Cài đặt của bạn được giữ nguyên. Bản portable thì mở trang tải về.",
+                 L"Downloads the installer from GitHub, checks its signature, installs over this version and reopens LTAKey. Your settings are kept. The portable version opens the download page.");
+    }
+    void showUpdate() {
+        const UpdateState& u = updateState();
+        const std::wstring version = versionText(u.version);
+        const bool busy = u.kind == UpdateState::Checking || u.kind == UpdateState::Downloading || u.kind == UpdateState::Installing, found = u.version != 0;
+        std::wstring status, shortly = T(L"Có bản ", L"Version ") + version;
+        switch (u.kind) {
+            case UpdateState::Unknown: status = T(L"Chưa kiểm tra lần nào.", L"Not checked yet."); break;
+            case UpdateState::Checking: status = T(L"Đang hỏi GitHub...", L"Asking GitHub..."); break;
+            case UpdateState::NoRelease: status = T(L"Chưa có bản nào được phát hành công khai trên GitHub.", L"No public release on GitHub yet."); break;
+            case UpdateState::Latest: status = T(L"Bạn đang dùng bản mới nhất.", L"You have the latest version."); break;
+            case UpdateState::Available:
+                status = T(L"Có LTAKey ", L"LTAKey ") + version + T(L". Cài đặt của bạn sẽ được giữ nguyên.", L" is available. Your settings are kept.");
+                break;
+            case UpdateState::Downloading:
+                status = T(L"Đang tải và kiểm tra LTAKey ", L"Downloading and checking LTAKey ") + version + L"...";
+                shortly = T(L"Đang tải...", L"Downloading...");
+                break;
+            case UpdateState::Installing: status = shortly = T(L"Đang cài...", L"Installing..."); break;
+            case UpdateState::CheckFailed: status = T(L"Không hỏi được GitHub. Hãy kiểm tra kết nối mạng rồi thử lại.", L"Could not reach GitHub. Check your connection and try again."); break;
+            case UpdateState::DownloadFailed:
+                status = T(L"Chưa tải hoặc chưa chạy được trình cài đặt. Hãy thử lại.", L"The installer could not be downloaded or started. Try again.");
+                shortly = T(L"Chưa tải được", L"Download failed");
+                break;
+            case UpdateState::Rejected:
+                status = T(L"File tải về không đúng chữ ký của LTAKey nên không cài.", L"The download is not signed by LTAKey, so it was not installed.");
+                shortly = T(L"File không đúng", L"Bad download");
+                break;
+        }
+        SetWindowTextW(updateLabel_, status.c_str());
+        SetWindowTextW(item(kCheckUpdate), u.kind == UpdateState::Checking ? T(L"Đang kiểm tra...", L"Checking...") : T(L"Kiểm tra cập nhật", L"Check for updates"));
         EnableWindow(item(kCheckUpdate), !busy);
+        const wchar_t* verb = !canInstallUpdate() ? T(L"Mở trang tải", L"Open download page")
+            : u.kind == UpdateState::DownloadFailed || u.kind == UpdateState::Rejected ? T(L"Thử lại", L"Try again") : T(L"Cập nhật ngay", L"Update now");
+        SetWindowTextW(bannerText_, shortly.c_str());
+        for (const int id : {kUpdateNow, kInstallUpdate}) {
+            SetWindowTextW(item(id), verb);
+            EnableWindow(item(id), !busy);
+        }
+        ShowWindow(item(kUpdateNow), found ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(bannerText_, found ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(item(kInstallUpdate), found && page_ == kAbout ? SW_SHOWNA : SW_HIDE);
+        setCardShown(banner_, found);
     }
-    void checkUpdate() {
-        showChecking(true);
-        if (!startUpdateCheck(hwnd_, kPosted)) posted(static_cast<WPARAM>(UpdateStatus::Failed), 0);
+    void installUpdate() {
+        // Cập nhật sẽ đóng cửa sổ này
+        if (canInstallUpdate() && changed() &&
+            MessageBoxW(hwnd_, T(L"Bạn có thay đổi chưa lưu. Cập nhật sẽ đóng LTAKey và bỏ các thay đổi đó. Vẫn cập nhật?",
+                                 L"You have unsaved changes. Updating closes LTAKey and discards them. Update anyway?"),
+                        L"LTAKey", MB_ICONWARNING | MB_YESNO) != IDYES)
+            return;
+        actions_.installUpdate();
     }
-    void posted(WPARAM status, LPARAM found) override {
-        showChecking(false);
-        const auto latest = static_cast<std::uint32_t>(found);
-        if (static_cast<UpdateStatus>(status) == UpdateStatus::Failed)
-            return warn(T(L"Không hỏi được GitHub. Hãy kiểm tra kết nối mạng rồi thử lại.",
-                          L"Could not reach GitHub. Check your connection and try again."));
-        if (static_cast<UpdateStatus>(status) == UpdateStatus::NoRelease)
-            return tell(T(L"Chưa có bản nào được phát hành công khai trên GitHub.", L"No public release on GitHub yet."));
-        if (latest <= parseVersion(LTAKEY_VERSION)) return tell(T(L"Bạn đang dùng bản mới nhất.", L"You have the latest version."));
-        const std::wstring question = T(L"Có LTAKey ", L"LTAKey ") + versionText(latest) +
-            T(L". Bạn đang dùng bản " LTAKEY_WIDE(LTAKEY_VERSION) L".\nMở trang tải về?",
-              L" is available. You have " LTAKEY_WIDE(LTAKEY_VERSION) L".\nOpen the download page?");
-        if (MessageBoxW(hwnd_, question.c_str(), L"LTAKey", MB_ICONINFORMATION | MB_YESNO) == IDYES) openReleasesPage();
+    bool changed() const {
+        const Settings now = collect();   // chỉ gồm các số nguyên
+        return memcmp(&now, &before_, sizeof(now)) || checked(kAutostart) != autostartBefore_;
     }
-    void tell(const wchar_t* message) { MessageBoxW(hwnd_, message, L"LTAKey", MB_ICONINFORMATION); }
+
+    static void aiSettings(int provider) {
+        showAiSettings([] { if (current) current->showAi(); }, provider);
+    }
+    void showAi() {
+        const AiConfig c = loadAiConfig();
+        SetWindowTextW(aiLabel_, (std::wstring(aiProviders()[c.provider].name) + (c.key.empty() ? T(L": chưa có key", L": no key yet") : T(L": đã có key", L": key saved"))).c_str());
+        SetWindowTextW(item(kAiSettings), c.key.empty() ? T(L"Nhập key", L"Add key") : T(L"Thay đổi", L"Change"));
+    }
+
     void help() override {
-        const Guide topics[kPages] = {Guide::Typing, Guide::Keys, Guide::Apps, Guide::Start, Guide::Mechanism, Guide::Macros, Guide::Privacy};
+        const Guide topics[kPages] = {Guide::Typing, Guide::Apps, Guide::Ai, Guide::Start, Guide::Privacy};
         showGuide(topics[page_]);
     }
     void openData(const wchar_t* file) {
@@ -524,16 +607,21 @@ private:
         ShellExecuteW(hwnd_, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 
+    // Hàng ngay dưới Cơ chế: chọn IME thì có nút cài hoặc cập nhật, chọn Hook thì chỉ nhắc khi có việc cần làm
     void showIme() {
-        bool installed = actions_.imeInstalled();
-        bool outdated = actions_.imeOutdated();
-        SetWindowTextW(item(kInstallIme), outdated ? T(L"Cập nhật", L"Update") : installed ? T(L"Cài lại", L"Reinstall")
-                                                                                           : T(L"Cài...", L"Install..."));
-        SetWindowTextW(imeLabel_, outdated ? T(L"IME đang cài là bản cũ", L"Installed IME is outdated")
-                                           : installed ? T(L"IME của Windows: đã cài", L"Windows IME: installed")
-                                                       : T(L"IME của Windows: chưa cài", L"Windows IME: not installed"));
-        ShowWindow(item(kUpdateIme), outdated ? SW_SHOW : SW_HIDE);
-        EnableWindow(item(kUninstallIme), installed);
+        const bool ime = chosen(kMechanism, 2) != 0, installed = actions_.imeInstalled(), outdated = installed && actions_.imeOutdated();
+        const bool setup = ime || outdated;
+        SetWindowTextW(imeLabel_, outdated ? T(L"IME là bản cũ", L"IME is outdated") : installed ? T(L"IME đã cài", L"IME installed")
+                                  : ime ? T(L"Chưa cài IME", L"IME not installed") : T(L"Dùng ngay, không cần cài", L"Works without installing"));
+        SetWindowTextW(item(kInstallIme), outdated ? T(L"Cập nhật IME", L"Update IME") : installed ? T(L"Cài lại IME", L"Reinstall IME") : T(L"Cài IME", L"Install IME"));
+        setPrimary(kInstallIme, outdated || !installed);
+        // Chữ dài khi không có nút nào
+        RECT r;
+        GetWindowRect(imeLabel_, &r);
+        SetWindowPos(imeLabel_, nullptr, 0, 0, px(setup ? kInner - 160 : installed ? kInner - 60 : kInner), r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        const bool here = page_ == kTyping;
+        ShowWindow(item(kInstallIme), here && setup ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(item(kUninstallIme), here && installed ? SW_SHOWNA : SW_HIDE);
     }
 
     void setupIme(bool install) {
@@ -541,22 +629,21 @@ private:
         std::wstring error = actions_.setupIme(hwnd_, install);
         if (!install && !actions_.imeInstalled()) {
             settings_.mechanism = 0;
-            select(kMechanism, 0);
+            setChosen(kMechanism, 2, 0);
         }
         showIme();
         SetForegroundWindow(hwnd_);
         if (!error.empty()) warn(error);
         else if (install)
-            MessageBoxW(hwnd_, update ? imeUpdatedText() : T(L"Đã cài IME. Chọn cơ chế \"IME của Windows\" rồi bấm Lưu để dùng.\n"
-                                 L"Ứng dụng đang mở có thể phải mở lại mới dùng được.",
-                                 L"The IME is installed. Choose the \"Windows IME\" mechanism and click Save.\n"
-                                 L"Apps that are already open may need to be restarted."),
+            MessageBoxW(hwnd_, update ? imeUpdatedText() : T(L"Đã cài IME. Bấm Lưu để bắt đầu dùng.\nỨng dụng đang mở có thể phải mở lại mới dùng được.",
+                                 L"The IME is installed. Click Save to start using it.\nApps that are already open may need to be restarted."),
                         L"LTAKey", MB_ICONINFORMATION);
     }
 
     void load() {
-        select(kMechanism, settings_.mechanism);
-        select(kToneStyle, settings_.modernTone);
+        setChosen(kMechanism, 2, settings_.mechanism);
+        setChosen(kTone, 2, settings_.modernTone);
+        setChosen(kLanguage, 2, settings_.englishUi);
         setKey(kMechanismKey, settings_.mechanismKey);
         select(kZoom, settings_.zoom);
         select(kCharset, settings_.charset);
@@ -571,6 +658,7 @@ private:
             setCheck(kCheck + i, settings_.*kChecks[i].member != 0);
         setCheck(kAutostart, autostart_);
         showLook();
+        showIme();
         showKeyMapButton();
     }
 
@@ -578,8 +666,9 @@ private:
         Settings s = settings_;
         s.charset = selected(kCharset);
         s.method = selected(kMethod);
-        s.mechanism = selected(kMechanism);
-        s.modernTone = selected(kToneStyle);
+        s.mechanism = chosen(kMechanism, 2);
+        s.modernTone = chosen(kTone, 2);
+        s.englishUi = chosen(kLanguage, 2);
         s.mechanismKey = keyOf(kMechanismKey);
         s.hotkey = keyOf(kHotkey);
         s.restoreKey = keyOf(kRestoreKey);
@@ -596,12 +685,13 @@ private:
 
     // Chỉ cần khi chọn kiểu gõ tự định nghĩa
     void showKeyMapButton() {
-        ShowWindow(item(kEditKeyMap), page_ == kTyping && selected(kMethod) == 6 ? SW_SHOW : SW_HIDE);
+        const bool own = selected(kMethod) == 6;
+        ShowWindow(item(kEditKeyMap), page_ == kTyping && own ? SW_SHOWNA : SW_HIDE);
     }
 
     // Tắt viền thì không còn gì để chọn màu viền
     void showOutlineParts() {
-        for (HWND h : outlineParts_) ShowWindow(h, page_ == kLook && settings_.trayOutline ? SW_SHOWNA : SW_HIDE);
+        for (HWND h : outlineParts_) ShowWindow(h, page_ == kGeneral && settings_.trayOutline ? SW_SHOWNA : SW_HIDE);
     }
 
     void showPage(int page) {
@@ -612,6 +702,8 @@ private:
         }
         showKeyMapButton();
         showOutlineParts();
+        showIme();
+        showUpdate();
         RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
 
@@ -654,6 +746,20 @@ private:
             settings_.trayOutline = checked(id);
             return showLook();
         }
+        if (id >= kCheck && id < kCheck + static_cast<int>(std::size(kChecks)) && kChecks[id - kCheck].member == &Settings::aiLive) {
+            if (!checked(id)) return;
+            const AiConfig c = loadAiConfig();
+            const std::wstring ai = aiProviders()[c.provider].name;
+            if (MessageBoxW(hwnd_, (T(L"Khi bật, câu bạn vừa gõ trong mọi ứng dụng sẽ được gửi tới ", L"The sentences you type in every app will be sent to ") + ai +
+                     T(L" mỗi khi bạn ngừng gõ. LTAKey bỏ qua ô mật khẩu và chế độ E, nhưng không biết nội dung nào khác là riêng tư.\n\nBật chứ?",
+                       L" whenever you pause. LTAKey skips password boxes and E mode, but cannot tell what else is private.\n\nTurn it on?")).c_str(),
+                            L"LTAKey", MB_ICONWARNING | MB_YESNO) != IDYES)
+                return setCheck(id, false);
+            if (c.key.empty()) aiSettings(-1);
+            return;
+        }
+        if (id >= kFreeAi && id < kFreeAi + static_cast<int>(aiProviders().size())) return aiSettings(id - kFreeAi);
+        if (id == kMechanism || id == kMechanism + 1) return showIme();
         switch (id) {
             case IDCANCEL: return close();
             case IDOK: {
@@ -679,33 +785,38 @@ private:
             case kOutlineV: pickColor(settings_.outlineV); return showLook();
             case kLetterE: pickColor(settings_.letterE); return showLook();
             case kOutlineE: pickColor(settings_.outlineE); return showLook();
-            case kUpdateIme:
             case kInstallIme: return setupIme(true);
             case kUninstallIme: return setupIme(false);
+            case kMacroTable:
             case kEditMacros: return actions_.editMacros();
             case kEditApps: return actions_.editApps();
             case kEditKeyMap: return actions_.editKeyMap();
-            case kCheckUpdate: return checkUpdate();
+            case kCheckUpdate: return actions_.checkUpdate();
+            case kUpdateNow:
+            case kInstallUpdate: return installUpdate();
+            case kReleases: return openReleasesPage();
             case kLicense: return openData(L"LICENSE.txt");
             case kFolder: return openData(L"");
             case kSpelling: return actions_.checkSpelling();
             case kConverter: return actions_.openConverter();
+            case kConvertClipboard: return actions_.convertClipboard();
             case kGuide: return help();
-            case kAiSettings: return showAiSettings();
+            case kAiSettings: return aiSettings(-1);
             case kQuit: return actions_.quit();
         }
     }
 
     Settings settings_, before_;
-    bool autostart_, saved_ = false;
+    bool autostart_, autostartBefore_, saved_ = false;
     SettingsActions actions_;
     std::vector<HWND> pages_[kPages];
-    HWND imeLabel_ = nullptr, accentLabel_ = nullptr, iconBox_[2]{};
+    HWND imeLabel_ = nullptr, aiLabel_ = nullptr, updateLabel_ = nullptr, bannerText_ = nullptr, iconBox_[2]{};
+    int banner_ = 0;
     HICON trayIcons_[2]{};
     HWND outlineParts_[4]{};
     int ownAccent_ = RGB(0x5B, 0x6B, 0x8C);
     Page build_ = kTyping;
-    int y_ = 0;
+    int y_ = 0, left_ = 0, end_ = 0, bottom_[2]{};   // vị trí hàng kế tiếp, mép thẻ đang dựng, đáy hai cột
     size_t described_ = 0;   // số ô của trang đang dựng đã có lời giải thích
 };
 SettingsWindow* SettingsWindow::current = nullptr;
@@ -713,9 +824,10 @@ SettingsWindow* SettingsWindow::current = nullptr;
 }  // namespace
 
 bool settingsWindowOpen() { return SettingsWindow::current != nullptr; }
+void refreshSettingsUpdate() { if (SettingsWindow::current) SettingsWindow::current->refreshUpdate(); }
 
 void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions) {
     if (SettingsWindow::current) return SettingsWindow::current->front();
     (new SettingsWindow(s, autostart, std::move(actions)))
-        ->open(instance, T(L"LTAKey - Bảng điều khiển", L"LTAKey - Control panel"), 608, 428);
+        ->open(instance, T(L"LTAKey - Bảng điều khiển", L"LTAKey - Control panel"), 778, 412);
 }

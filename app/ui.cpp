@@ -104,7 +104,6 @@ bool setClipboardText(HWND owner, const std::wstring& text, bool hideFromHistory
 Dialog::~Dialog() {
     if (font_) DeleteObject(font_);
     if (bold_) DeleteObject(bold_);
-    if (icons_) DeleteObject(icons_);
 }
 
 void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int height) {
@@ -112,8 +111,6 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
     wc.lpfnWndProc = proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    static const HICON icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
-    wc.hIcon = icon;
     wc.lpszClassName = kClass;
     RegisterClassW(&wc);   // lần gọi sau thất bại vô hại vì lớp đã có
 
@@ -138,19 +135,15 @@ void Dialog::open(HINSTANCE instance, const wchar_t* title, int width, int heigh
     font_ = CreateFontIndirectW(&m.lfMessageFont);
     m.lfMessageFont.lfWeight = FW_SEMIBOLD;
     bold_ = CreateFontIndirectW(&m.lfMessageFont);
-    LOGFONTW glyphs{};
-    glyphs.lfHeight = -px(15);
-    glyphs.lfCharSet = DEFAULT_CHARSET;
-    // Windows 10 không có bộ biểu tượng mới nhưng mã các hình dùng ở đây giống nhau
-    wcscpy_s(glyphs.lfFaceName, L"Segoe Fluent Icons");
-    HDC dc = GetDC(hwnd_);
-    const bool fluent = !EnumFontFamiliesExW(dc, &glyphs, [](const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM) { return 0; }, 0, 0);
-    ReleaseDC(hwnd_, dc);
-    if (!fluent) wcscpy_s(glyphs.lfFaceName, L"Segoe MDL2 Assets");
-    icons_ = CreateFontIndirectW(&glyphs);
+    // Lấy đúng cỡ có sẵn trong file, để Windows khỏi thu nhỏ hình lớn làm mờ và răng cưa
+    for (const auto& [kind, metric] : {std::pair<WPARAM, int>{ICON_SMALL, SM_CXSMICON}, {ICON_BIG, SM_CXICON}}) {
+        const int size = GetSystemMetricsForDpi(metric, dpi);
+        SendMessageW(hwnd_, WM_SETICON, kind,
+                     reinterpret_cast<LPARAM>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, LR_SHARED)));
+    }
     build();
     retheme();
-    SendMessageW(hwnd_, WM_CHANGEUISTATE, UIS_INITIALIZE, 0);
+    SendMessageW(hwnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS), 0);   // khung chọn chỉ hiện sau khi bấm Tab hoặc mũi tên
 
     RECT r{0, 0, px(width), px(height)};
     AdjustWindowRectExForDpi(&r, style, FALSE, WS_EX_CONTROLPARENT, dpi);
@@ -219,6 +212,10 @@ HWND Dialog::button(const wchar_t* text, int id, int x, int y, int w, bool isDef
     HWND c = add(L"BUTTON", text, WS_TABSTOP | (isDefault ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON), id, x, y, w, h);
     if (isDefault) setLook(c, kAccentButton);
     return c;
+}
+void Dialog::setPrimary(int id, bool on) {
+    setLook(item(id), on ? kAccentButton : kPlainButton);
+    InvalidateRect(item(id), nullptr, FALSE);
 }
 HWND Dialog::check(const wchar_t* text, int id, int x, int y, int w) {
     return add(L"BUTTON", text, WS_TABSTOP | BS_AUTOCHECKBOX, id, x, y, w, 22);
@@ -380,8 +377,13 @@ COLORREF Dialog::backOf(HWND control) const {
     MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&r), 2);
     const POINT p{(r.left + r.right) / 2, (r.top + r.bottom) / 2};
     for (const Card& c : cards_)
-        if ((c.page < 0 || c.page == page_) && !c.owner && PtInRect(&c.r, p)) return theme().card;
+        if ((c.page < 0 || c.page == page_) && !c.owner && !c.hidden && PtInRect(&c.r, p)) return theme().card;
     return theme().back;
+}
+
+void Dialog::setCardShown(int index, bool on) {
+    cards_.at(index).hidden = !on;
+    InvalidateRect(hwnd_, &cards_[index].r, FALSE);
 }
 
 void Dialog::paint(HDC dc) {
@@ -390,13 +392,13 @@ void Dialog::paint(HDC dc) {
     const Theme& t = theme();
     Canvas canvas(dc, all, t.back);
     for (const Card& c : cards_) {
-        if (c.page >= 0 && c.page != page_) continue;
+        if (c.hidden || (c.page >= 0 && c.page != page_)) continue;
         if (c.owner) {
             const bool focus = GetFocus() == c.owner && isClass(c.owner, L"EDIT");
             canvas.round(c.r, static_cast<float>(px(4)), t.control, focus ? t.accent : t.controlBorder, focus ? static_cast<float>(px(2)) : 1);
             continue;
         }
-        canvas.round(c.r, static_cast<float>(px(6)), t.card, t.border);
+        canvas.round(c.r, static_cast<float>(px(8)), t.card, t.border);
         for (int i = 1; i < c.rows; ++i) {
             RECT line{c.r.left + 1, c.r.top + i * c.rowHeight, c.r.right - 1, c.r.top + i * c.rowHeight + 1};
             FillRect(canvas.dc(), &line, themeBrush(t.line));
@@ -440,8 +442,8 @@ void Dialog::drawButton(const NMCUSTOMDRAW& d) {
         canvas.round({x, y + gap, x + knob, y + gap + knob}, knob / 2.0f, dot, dot);
         canvas.text(caption.c_str(), {0, 0, track.left - px(8), r.bottom}, font_, ink, left);
     } else if (look == kSegment) {
-        const COLORREF fill = on ? accent : down ? t.controlDown : hot ? mix(back, t.text, 6) : back;
-        canvas.round(r, corner, fill, fill);
+        const COLORREF fill = on ? accent : down ? t.controlDown : hot ? t.controlHot : t.control;
+        canvas.round(r, corner, fill, on ? fill : t.controlBorder);
         canvas.text(caption.c_str(), r, font_, on ? t.onAccent : ink, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
     } else if (look == kSwatch) {
         const COLORREF color = static_cast<COLORREF>(data >> 8 & 0xFFFFFF);
@@ -452,40 +454,23 @@ void Dialog::drawButton(const NMCUSTOMDRAW& d) {
             canvas.text(L"+", inner, bold_, (GetRValue(color) * 3 + GetGValue(color) * 6 + GetBValue(color)) / 10 > 160 ? RGB(0, 0, 0) : RGB(255, 255, 255),
                         DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
     } else if (look == kNav) {
-        const COLORREF fill = on ? mix(back, t.text, hot ? 7 : 5) : down ? mix(back, t.text, 3) : hot ? mix(back, t.text, 4) : back;
-        canvas.round(r, corner, fill, fill);
-        if (on) {
-            const int bar = px(16), y = (r.bottom - bar) / 2;
-            canvas.round({0, y, px(3), y + bar}, px(3) / 2.0f, t.accent, t.accent);
-        }
-        const wchar_t icon[] = {static_cast<wchar_t>(data >> 8), 0};
-        canvas.text(icon, {px(12), 0, px(32), r.bottom}, icons_, ink, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-        canvas.text(caption.c_str(), {px(40), 0, r.right - px(4), r.bottom}, font_, ink, left);
+        const COLORREF fill = on ? accent : down ? mix(back, t.text, 3) : hot ? mix(back, t.text, 6) : back, front = on ? t.onAccent : ink;
+        canvas.round(r, static_cast<float>(px(6)), fill, fill);
+        canvas.icon(static_cast<wchar_t>(data >> 8), {px(10), 0, px(26), r.bottom}, px(16), front);
+        canvas.text(caption.c_str(), {px(36), 0, r.right - px(4), r.bottom}, on ? bold_ : font_, front, left);
     } else if (look == kKeyBox) {
         const auto key = keys_.find(GetDlgCtrlID(h));
         const bool waiting = key != keys_.end() && key->second.recording, none = key != keys_.end() && !key->second.code;
         canvas.round(r, corner, down ? t.controlDown : hot ? t.controlHot : t.control, waiting ? t.accent : t.controlBorder,
                      waiting ? static_cast<float>(px(2)) : 1);
         canvas.text(caption.c_str(), {px(10), 0, r.right - px(28), r.bottom}, font_, waiting || none ? t.dim : ink, left);
-        LOGFONTW f{};
-        GetObjectW(icons_, sizeof(f), &f);
-        f.lfHeight = -px(12);
-        HFONT pen = CreateFontIndirectW(&f);
-        canvas.text(L"\uE70F", {r.right - px(28), 0, r.right - px(4), r.bottom}, pen, t.dim, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-        DeleteObject(pen);
+        canvas.icon(L'\uE70F', {r.right - px(28), 0, r.right - px(4), r.bottom}, px(12), t.dim);
     } else if (type == BS_AUTOCHECKBOX) {
         const int box = px(18), y = (r.bottom - box) / 2;
         const RECT square{0, y, box, y + box};
         if (on) canvas.round(square, corner, accent, accent);
         else canvas.round(square, corner, hot ? mix(back, t.text, 6) : t.control, enabled ? t.strong : t.disabled);
-        if (on) {
-            LOGFONTW f{};
-            GetObjectW(icons_, sizeof(f), &f);
-            f.lfHeight = -px(12);
-            HFONT tick = CreateFontIndirectW(&f);
-            canvas.text(L"\uE73E", square, tick, t.onAccent, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-            DeleteObject(tick);
-        }
+        if (on) canvas.icon(L'\uE73E', square, px(12), t.onAccent);
         canvas.text(caption.c_str(), {box + px(8), 0, r.right, r.bottom}, font_, ink, left);
     } else {
         const bool primary = look == kAccentButton;
@@ -496,13 +481,7 @@ void Dialog::drawButton(const NMCUSTOMDRAW& d) {
     }
     if (showsFocus(h)) {   // viền khi đi bằng phím Tab
         const RECT ring = look == kSwitch || type == BS_AUTOCHECKBOX ? inset(r, 0, px(3)) : r;
-        HBRUSH none = static_cast<HBRUSH>(GetStockObject(NULL_BRUSH));
-        HPEN pen = CreatePen(PS_INSIDEFRAME, px(2), t.text);
-        HGDIOBJ oldBrush = SelectObject(canvas.dc(), none), oldPen = SelectObject(canvas.dc(), pen);
-        RoundRect(canvas.dc(), ring.left, ring.top, ring.right, ring.bottom, px(8), px(8));
-        SelectObject(canvas.dc(), oldBrush);
-        SelectObject(canvas.dc(), oldPen);
-        DeleteObject(pen);
+        canvas.frame(ring, static_cast<float>(px(look == kNav ? 6 : 4)), t.text, static_cast<float>(px(2)));
     }
 }
 
@@ -522,13 +501,7 @@ void Dialog::drawCombo(HWND combo, HDC dc) const {
     s.resize(GetWindowTextW(combo, s.data(), static_cast<int>(s.size())));
     canvas.text(s.c_str(), {px(10), 0, r.right - px(28), r.bottom}, font_, enabled ? t.text : t.disabled,
                 DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS | DT_NOPREFIX);
-    LOGFONTW f{};
-    GetObjectW(icons_, sizeof(f), &f);
-    f.lfHeight = -px(10);
-    HFONT chevron = CreateFontIndirectW(&f);
-    canvas.text(L"\uE70D", {r.right - px(28), 0, r.right - px(4), r.bottom}, chevron, enabled ? t.dim : t.disabled,
-                DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
-    DeleteObject(chevron);
+    canvas.icon(L'\uE70D', {r.right - px(28), 0, r.right - px(4), r.bottom}, px(10), enabled ? t.dim : t.disabled);
 }
 
 void Dialog::drawChosen(Canvas& canvas, const RECT& r) const {
@@ -697,7 +670,7 @@ LRESULT CALLBACK Dialog::proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             const bool field = msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX || isClass(control, L"EDIT");
             const COLORREF back = field ? theme().control : self->backOf(control);
             SetBkColor(reinterpret_cast<HDC>(wParam), back);
-            SetTextColor(reinterpret_cast<HDC>(wParam), theme().text);
+            SetTextColor(reinterpret_cast<HDC>(wParam), self->emphasized_.count(control) && !theme().contrast ? theme().accent : theme().text);
             return reinterpret_cast<LRESULT>(themeBrush(back));
         }
         case WM_ACTIVATE:   // nhớ ô đang nhập khi chuyển sang cửa sổ khác rồi quay lại

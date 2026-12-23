@@ -9,17 +9,22 @@ XEM HƯỚNG DẪN
 - Để chuột trên một mục trong Cài đặt để xem giải thích. Bấm nút Hướng dẫn hoặc F1 để đọc kỹ hơn.
 
 KIỂM TRA CHÍNH TẢ BẰNG AI (tuỳ chọn)
-- Cài đặt > Công cụ > AI kiểm tra chính tả: nhập API key của Anthropic. Có tính phí theo lượng dùng.
-- Văn bản chỉ được gửi đi khi bạn bấm "Kiểm tra bằng AI".
+- Cài đặt > Công cụ, AI: chọn hãng rồi nhập API key. Google Gemini, Groq và OpenRouter có gói miễn phí.
+  ChatGPT, Claude, DeepSeek và Grok tính phí theo lượng dùng.
+- Văn bản chỉ được gửi đi khi bạn bấm "Kiểm tra bằng AI", hoặc khi bạn bật "AI soát lỗi khi đang gõ" (mặc định tắt).
 
 HAI CƠ CHẾ GÕ
 - Hook bàn phím: dùng ngay, không cần cài.
-- IME của Windows: Cài đặt > Hệ thống > Cài..., đồng ý khi Windows hỏi quyền admin,
-  rồi chọn ở ô "Cơ chế" và bấm Lưu. Mở lại các ứng dụng đang chạy.
+- IME của Windows: Cài đặt > Gõ phím, chọn IME ở dòng "Cơ chế" rồi bấm "Cài IME" ngay bên dưới, đồng ý khi Windows
+  hỏi quyền admin, rồi bấm Lưu. Mở lại các ứng dụng đang chạy.
+
+CẬP NHẬT
+- Mỗi lần mở, LTAKey hỏi GitHub xem có bản mới không (tắt được trong mục Thông tin). Có thì bấm "Cập nhật ngay" để cài.
+- Bản portable không tự cài được: tải file .zip mới rồi chép đè, giữ lại các file cài đặt của bạn.
 
 BẢN PORTABLE
 - Giải nén vào thư mục ghi được (không phải Program Files). Mọi cài đặt nằm trong thư mục đó.
-- IME phải cài riêng trên từng máy. Trước khi xoá thư mục: gỡ IME (Cài đặt > Hệ thống > Gỡ)
+- IME phải cài riêng trên từng máy. Trước khi xoá thư mục: gỡ IME (Cài đặt > Gõ phím > Gỡ)
   và bỏ chọn "Khởi động cùng Windows" nếu đã bật.
 
 GIẤY PHÉP

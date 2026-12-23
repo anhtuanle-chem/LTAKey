@@ -1,6 +1,7 @@
 #include "spelling.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <set>
 #include <utility>
@@ -115,6 +116,23 @@ std::u16string likeCase(const std::u16string& original, std::u16string s) {
     return s;
 }
 
+// Đặt dấu thanh vào âm tiết chưa có thanh
+std::u16string place(std::u16string s, int tone) {
+    if (!tone) return s;
+    size_t first = 0, end = s.size();
+    while (first < end && kVowels.find(s[first]) == std::u16string::npos) ++first;
+    if (first + 1 < end && ((first == 1 && s[0] == u'q') || (first == 1 && s[0] == u'g' && s[1] == u'i')) &&
+        kVowels.find(s[first + 1]) != std::u16string::npos) ++first;
+    size_t last = first;
+    while (last < end && kVowels.find(s[last]) != std::u16string::npos) ++last;
+    if (first == last) return s;
+    size_t at = last - first == 1 ? first : last < end || last - first > 2 ? first + 1 : first;
+    for (size_t i = first; i < last; ++i)
+        if (std::u16string(u"ăâêôơư").find(s[i]) != std::u16string::npos) at = i;
+    s[at] = kVowels[kVowels.find(s[at]) + tone];
+    return s;
+}
+
 std::u16string trim(const std::u16string& s) {
     size_t a = s.find_first_not_of(u" \t\r");
     return a == std::u16string::npos ? u"" : s.substr(a, s.find_last_not_of(u" \t\r") - a + 1);
@@ -148,8 +166,8 @@ const char16_t* const kCommon[][2] = {
     {u"giao động", u"dao động"}, {u"giữ dìn", u"giữ gìn"}, {u"dữ gìn", u"giữ gìn"}, {u"dúp đỡ", u"giúp đỡ"},
     {u"dản dị", u"giản dị"}, {u"rõ dàng", u"rõ ràng"}, {u"rỏ ràng", u"rõ ràng"}, {u"rỏ dàng", u"rõ ràng"},
     // Cụm đúng nhưng không có trong từ điển
-    {u"lúc đầu", u"lúc đầu"}, {u"khuông nhạc", u"khuông nhạc"}, {u"bảng tính", u"bảng tính"},
-    {u"cháy xém", u"cháy xém"}, {u"giăng lưới", u"giăng lưới"}, {u"dải nhiệt", u"dải nhiệt"}};
+    {u"viêt nam", u"Việt Nam"}, {u"lúc đầu", u"lúc đầu"}, {u"khuông nhạc", u"khuông nhạc"}, {u"bảng tính", u"bảng tính"},
+    {u"cháy xém", u"cháy xém"}, {u"ứng suất", u"ứng suất"}, {u"café", u"café"}, {u"magiê", u"magiê"}, {u"băng tan", u"băng tan"}, {u"giăng lưới", u"giăng lưới"}, {u"dải nhiệt", u"dải nhiệt"}};
 
 // ---- Từ điển ----
 
@@ -193,6 +211,30 @@ std::vector<Parts> confusions(const Parts& p) {
     return out;
 }
 
+// Gõ thiếu hoặc sai dấu: khác một dấu thanh, hoặc một dấu mũ, móc, gạch ngang
+std::vector<Parts> markSlips(const Parts& p) {
+    std::vector<Parts> out;
+    for (int t = 0; t < 6; ++t)
+        if (t != p.tone) out.push_back({p.plain, t, true});
+    static const std::u16string families[] = {u"aăâ", u"eê", u"oôơ", u"uư", u"dđ"};
+    for (size_t i = 0; i < p.plain.size(); ++i)
+        for (const std::u16string& f : families)
+            if (f.find(p.plain[i]) != std::u16string::npos)
+                for (char16_t c : f)
+                    if (c != p.plain[i]) {
+                        std::u16string s = p.plain;
+                        s[i] = c;
+                        out.push_back({s, p.tone, true});
+                    }
+    for (const auto& [from, to] : {std::pair<const char16_t*, const char16_t*>{u"uo", u"ươ"}, {u"ưo", u"ươ"}, {u"uơ", u"ươ"}}) {
+        const size_t i = p.plain.find(from);
+        if (i == std::u16string::npos) continue;
+        std::u16string s = p.plain;
+        out.push_back({s.replace(i, 2, to), p.tone, true});
+    }
+    return out;
+}
+
 // Từ chức năng đứng cạnh từ nào cũng được, nên cụm có chúng không nói lên điều gì
 bool functionWord(const std::u16string& word) {
     static const std::set<std::u16string> list = {
@@ -203,8 +245,19 @@ bool functionWord(const std::u16string& word) {
         u"tôi", u"ta", u"mình", u"bạn", u"anh", u"chị", u"em", u"ông", u"bà", u"nó", u"họ", u"chúng", u"hai", u"ba", u"bốn",
         u"năm", u"sáu", u"bảy", u"tám", u"chín", u"mười", u"mỗi", u"mọi", u"nhiều", u"ít", u"nào", u"gì", u"sao", u"đâu",
         u"người", u"việc", u"cái", u"con", u"chiếc", u"rồi", u"nữa", u"thế", u"vậy", u"đây", u"làm", u"hay", u"hoặc", u"nhưng",
-        u"bằng", u"theo", u"cùng", u"qua", u"tại", u"giữa", u"trở", u"chưa", u"đều", u"số", u"lần", u"ngày", u"tháng"};
+        u"bằng", u"theo", u"cùng", u"qua", u"tại", u"giữa", u"trở", u"chưa", u"đều", u"cả", u"số", u"lần", u"ngày", u"tháng"};
     return list.count(word) != 0;
+}
+
+// Chữ gần như chỉ có trong từ ghép (củng cố, đả kích). Đứng ngoài từ ghép thì là gõ nhầm hỏi, ngã
+const char16_t* const kAlone[][2] = {
+    {u"củng", u"cũng"}, {u"đả", u"đã"}, {u"vẩn", u"vẫn"}, {u"mổi", u"mỗi"}, {u"rỏ", u"rõ"}, {u"hảy", u"hãy"},
+    {u"đễ", u"để"}, {u"chử", u"chữ"}, {u"giử", u"giữ"}, {u"nhửng", u"những"}, {u"sẻ", u"sẽ"},
+    {u"cãm", u"cảm"}, {u"điễm", u"điểm"}, {u"phãi", u"phải"}, {u"hõi", u"hỏi"}};
+const char16_t* alone(const std::u16string& word) {
+    for (const auto& pair : kAlone)
+        if (word == pair[0]) return pair[1];
+    return nullptr;
 }
 
 // Viết tắt (VNĐ) hoặc tên riêng giữa câu (Pelé, Hồng Kông)
@@ -235,10 +288,16 @@ std::vector<Word> words(const std::u16string& text) {
     for (size_t i = 0; i < text.size();) {
         if (!isLetter(text[i])) { ++i; continue; }
         size_t start = i;
-        while (i < text.size() && isLetter(text[i])) ++i;
+        // Chữ Latin có dấu mà tiếng Việt không dùng (Zürich): cả từ là tiếng nước ngoài
+        auto other = [&](char16_t c) { return c >= 0xC0 && c < 0x250 && !isLetter(c); };
+        bool alien = start > 0 && other(text[start - 1]);
+        while (i < text.size() && (isLetter(text[i]) || other(text[i]))) {
+            alien = alien || other(text[i]);
+            ++i;
+        }
         // Bỏ qua mã, tên file, địa chỉ: chữ dính với số, _ @ / \ hoặc dấu chấm giữa từ
         auto glued = [&](size_t at) { return (text[at] >= u'0' && text[at] <= u'9') || text[at] == u'_' || text[at] == u'@' || text[at] == u'/' || text[at] == u'\\'; };
-        bool code = (start > 0 && glued(start - 1)) || (i < text.size() && glued(i)) ||
+        bool code = alien || (start > 0 && glued(start - 1)) || (i < text.size() && glued(i)) ||
                     (i + 1 < text.size() && text[i] == u'.' && isLetter(text[i + 1]) && lower(text[i + 1]) == text[i + 1]);
         if (!code) out.push_back({start, i - start});
     }
@@ -246,6 +305,8 @@ std::vector<Word> words(const std::u16string& text) {
 }
 
 }  // namespace
+
+bool isVietnameseLetter(char16_t c) { return isLetter(c); }
 
 std::u16string withToneStyle(const std::u16string& text, bool modern) {
     std::u16string out = text;
@@ -330,6 +391,7 @@ const std::u16string* Speller::find(const std::u16string& phrase) const {
 
 size_t Speller::loadDictionary(std::string utf8) {
     words_.clear();
+    uses_.clear();
     source_ = std::move(utf8);
     for (size_t start = 0; start < source_.size();) {
         size_t end = source_.find('\n', start);
@@ -342,7 +404,11 @@ size_t Speller::loadDictionary(std::string utf8) {
             size_t from = i;
             while (i < line.size() && isLetter(line[i])) ++i;
             plain = i > from;   // dòng có số hay dấu câu thì bỏ
-            if (plain) key += keyOf(line.substr(from, i - from));
+            if (plain) {
+                const std::u16string k = keyOf(line.substr(from, i - from));
+                key += k;
+                ++uses_[k];
+            }
             ++syllables;
         }
         if (plain && syllables >= 1 && syllables <= 4) words_.push_back({hashOf(key), static_cast<uint32_t>(start)});
@@ -360,68 +426,235 @@ std::u16string Speller::lookUp(const std::u16string& key) const {
     return lower(trim(fromUtf8(source_.substr(it->offset, end == std::string::npos ? end : end - it->offset))));
 }
 
+bool Speller::known(const std::u16string& phrase) const {
+    std::u16string key;
+    for (const Word& w : words(phrase)) key += keyOf(phrase.substr(w.pos, w.length));
+    return !lookUp(key).empty();
+}
+
 bool Speller::known(const std::u16string* list, size_t count) const {
     std::u16string key;
     for (size_t i = 0; i < count; ++i) key += keyOf(list[i]);
     return !lookUp(key).empty();
 }
 
+size_t Speller::uses(const std::u16string& key) const {
+    const auto it = uses_.find(key);
+    return it == uses_.end() ? 0 : it->second;
+}
+
+// Chữ không đứng trong từ ghép nào: lẫn hỏi, ngã với một chữ thông dụng hơn hẳn, hoặc đảo hai phím (hki)
+std::u16string Speller::swapped(const std::u16string& w) const {
+    if (const char16_t* right = alone(w)) return right;
+    const Parts p = split(w);
+    const size_t own = uses(keyOf(p));
+    if (p.tone == 3 || p.tone == 4) {
+        const size_t other = uses(keyOf(Parts{p.plain, 7 - p.tone, true}));
+        if (own <= 3 && other >= 10 * (own + 1)) return withToneStyle(place(p.plain, 7 - p.tone), modernTone);
+    }
+    if (own && own <= 2 && w.size() > 2 && lookUp(keyOf(p)).empty()) {   // chữ rất hiếm, thêm dấu thì thành chữ thông dụng: tiêng
+        std::u16string best;
+        size_t most = 40 * own;
+        for (const Parts& v : markSlips(p))
+            if (const size_t n = uses(keyOf(v)); n > most) { most = n; best = place(v.plain, v.tone); }
+        if (!best.empty()) return withToneStyle(best, modernTone);
+    }
+    if (!own && w.size() > 2 && !validSyllable(w))
+        for (size_t i = 0; i + 1 < w.size(); ++i) {
+            std::u16string x = w;
+            std::swap(x[i], x[i + 1]);
+            if (functionWord(x)) return x;
+        }
+    return {};
+}
+
+// Đúng chữ, đúng thanh nhưng dấu nằm sai chỗ: nhiêù
+bool misplaced(const std::u16string& w) {
+    const Parts p = split(w);
+    if (!p.ok || !p.tone || !validSyllable(w)) return false;
+    const std::u16string right = place(p.plain, p.tone);
+    return w != withToneStyle(right, false) && w != withToneStyle(right, true);
+}
+
+// Thêm đúng một dấu thì ghép được với chữ bên cạnh: "Viêt Nam"
+bool Speller::joins(const std::u16string& word, const std::u16string& before, const std::u16string& after) const {
+    for (const Parts& v : markSlips(split(lower(word)))) {
+        const std::u16string key = keyOf(v);
+        if ((!after.empty() && !lookUp(key + keyOf(after)).empty()) || (!before.empty() && !lookUp(keyOf(before) + key).empty())) return true;
+    }
+    return false;
+}
+
+// Cách tách một chuỗi dính liền thành các âm tiết có trong từ điển, rỗng nếu không tách được
+std::u16string Speller::unglue(const std::u16string& w, size_t pieces) const {
+    if (pieces == 1) return uses(keyOf(w)) ? w : u"";
+    for (size_t n = std::min<size_t>(7, w.size() - 1); n; --n) {
+        if (!uses(keyOf(w.substr(0, n)))) continue;
+        const std::u16string rest = unglue(w.substr(n), pieces - 1);
+        if (!rest.empty()) return w.substr(0, n) + u" " + rest;
+    }
+    return {};
+}
+
+bool Speller::misspelled(const std::u16string& word, const std::u16string& before, const std::u16string& after) const {
+    auto ascii = [](const std::u16string& s) { return std::all_of(s.begin(), s.end(), [](char16_t c) { return c < 0x80; }); };
+    if (misplaced(lower(word))) return true;
+    const std::u16string key = keyOf(word);
+    // Từ điển cũng có chữ gõ sai trong vài từ ghép, nên chữ sai cấu tạo phải đứng riêng được thành từ mới tính
+    if (uses(key) && (validSyllable(word) || !lookUp(key).empty())) return false;
+    if (word.size() > 5 && !validSyllable(word) && !known(unglue(lower(word), 2)) && !unglue(lower(word), 3).empty()) return false;   // từ phiên âm: kilômét
+    if (!ascii(word)) return !validSyllable(word) || (hasDictionary() && lower(word[0]) == word[0]);   // viết hoa: có thể là họ tên
+    // Chữ không dấu có thể là tiếng Anh, nên chỉ xét khi đứng giữa hai chữ có dấu
+    return hasDictionary() && word.size() > 2 && !before.empty() && !after.empty() && !ascii(before) && !ascii(after) && validSyllable(word);
+}
+
+std::u16string Speller::nearest(const std::u16string& word, const std::u16string& before, const std::u16string& after) const {
+    if (!hasDictionary()) return fixOnset(lower(word));
+    if (const std::u16string l = lower(word); misplaced(l)) return withToneStyle(place(split(l).plain, split(l).tone), modernTone);
+    const std::u16string w = lower(word), kb = before.empty() ? u"" : keyOf(before), ka = after.empty() ? u"" : keyOf(after);
+    const Parts p = split(w);
+    if (w.size() > 5 && !validSyllable(w))   // quên dấu cách: hômnay
+        if (const std::u16string two = unglue(w, 2); !two.empty() && known(two)) return two;
+    std::u16string best;
+    double bestScore = -1e9;
+    std::set<std::u16string> seen;
+    auto consider = [&](const std::u16string& plain, int tone, double cost) {
+        const std::u16string key = keyOf(Parts{plain, tone, true});
+        const size_t n = uses(key);
+        if (!n) return;
+        double score = std::log(1.0 + static_cast<double>(n)) - cost;
+        std::u16string text = lookUp(key);
+        if (text.empty()) {   // không đứng riêng thành từ: tự đặt dấu
+            if (!seen.insert(key).second) return;
+            text = place(plain, tone);
+        }
+        if (functionWord(text)) score += 2;
+        const bool left = !kb.empty() && !lookUp(kb + key).empty(), right = !ka.empty() && !lookUp(key + ka).empty();
+        if (left || right) score += left && right ? 6 : 5;
+        if (score > bestScore) { bestScore = score; best = text; }
+    };
+    auto tones = [&](const std::u16string& plain, double cost) {
+        for (int t = 0; t < 6; ++t) consider(plain, t, cost + (t == p.tone ? 0 : p.tone ? 3 : 1.5));
+    };
+    if (const std::u16string f = fixOnset(w); !f.empty()) consider(split(f).plain, p.tone, 0);
+    for (const Parts& v : confusions(p)) consider(v.plain, v.tone, v.plain == p.plain ? -3 : 1);
+    tones(p.plain, 0);
+    for (const Parts& v : markSlips(p)) if (v.plain != p.plain) tones(v.plain, 1);
+    // Phím dấu của Telex còn sót lại ở cuối: tiêngs
+    const std::u16string& s = p.plain;
+    static const std::u16string telex = u"fsrxj";
+    if (s.size() > 1)
+        if (const size_t t = telex.find(s.back()); t != std::u16string::npos) consider(s.substr(0, s.size() - 1), static_cast<int>(t) + 1, 0);
+    // Lệch một phím: thừa, thiếu, đảo chỗ hoặc nhầm một chữ cái
+    static const std::u16string letters = u"abcdeghiklmnopqrstuvxyăâđêôơư";
+    static const std::u16string rows[] = {u"qwertyuiop", u"asdfghjkl", u"zxcvbnm"};
+    auto base = [](char16_t c) { const size_t i = std::u16string(u"ăâđêôơư").find(c); return i == std::u16string::npos ? c : u"aadeoou"[i]; };
+    auto beside = [&](char16_t a, char16_t b) {
+        a = base(a), b = base(b);
+        for (const std::u16string& r : rows) {
+            const size_t i = r.find(a), j = r.find(b);
+            if (i != std::u16string::npos && j != std::u16string::npos) return i + 1 == j || j + 1 == i;
+        }
+        return false;
+    };
+    for (size_t i = 0; i <= s.size(); ++i) {
+        if (i < s.size()) {
+            const bool doubled = (i && s[i - 1] == s[i]) || (i + 1 < s.size() && s[i + 1] == s[i]);
+            tones(s.substr(0, i) + s.substr(i + 1), doubled ? 0.5 : 3);
+            if (i + 1 < s.size() && s[i] != s[i + 1]) {
+                std::u16string x = s;
+                std::swap(x[i], x[i + 1]);
+                tones(x, 1.5);
+            }
+        }
+        for (char16_t c : letters) {
+            tones(s.substr(0, i) + c + s.substr(i), 2.5);
+            if (i < s.size() && c != s[i]) tones(s.substr(0, i) + c + s.substr(i + 1), beside(c, s[i]) ? 2 : 3.5);
+        }
+    }
+    return withToneStyle(best, modernTone);
+}
+
 std::u16string Speller::nearWord(const std::u16string& a, const std::u16string& b) const {
     const Parts pa = split(lower(a)), pb = split(lower(b));
     const std::u16string ka = keyOf(pa), kb = keyOf(pb);
+    // Chỉ thay chữ sai, chữ kia giữ cách viết của người dùng (công ty, công ti)
+    auto pair = [&](const std::u16string& key, bool first) {
+        const std::u16string w = lookUp(key);
+        const size_t space = w.find(u' ');
+        if (space == std::u16string::npos) return std::u16string();
+        return first ? withToneStyle(w.substr(0, space), modernTone) + u" " + lower(b)
+                     : lower(a) + u" " + withToneStyle(w.substr(space + 1), modernTone);
+    };
     for (const Parts& v : confusions(pa))
-        if (std::u16string w = lookUp(keyOf(v) + kb); !w.empty()) return withToneStyle(w, modernTone);
+        if (std::u16string w = pair(keyOf(v) + kb, true); !w.empty()) return w;
     for (const Parts& v : confusions(pb))
-        if (std::u16string w = lookUp(ka + keyOf(v)); !w.empty()) return withToneStyle(w, modernTone);
-    return {};
+        if (std::u16string w = pair(ka + keyOf(v), false); !w.empty()) return w;
+    // Thiếu hoặc sai dấu: hai chữ đứng cạnh nhau chưa chắc là từ ghép, nên chỉ báo khi chữ thay vào thông dụng hơn hẳn
+    std::u16string best;
+    size_t most = 0;
+    auto weigh = [&](const std::u16string& own, const std::u16string& key, bool first) {
+        const std::u16string w = pair(first ? key + kb : ka + key, first);
+        if (w.empty()) return;
+        const size_t n = uses(key);
+        if (n >= uses(own) * 4 && n > most) { most = n; best = w; }
+    };
+    for (const Parts& v : markSlips(pa)) weigh(ka, keyOf(v), true);
+    for (const Parts& v : markSlips(pb)) weigh(kb, keyOf(v), false);
+    return best;
 }
 
 std::vector<SpellIssue> Speller::check(const std::u16string& text) const {
     std::vector<SpellIssue> out;
     const std::vector<Word> list = words(text);
-    // Chữ nào đã thuộc một từ ghép có trong từ điển, hoặc đã báo lỗi, thì không ghép cặp nữa
-    std::vector<bool> settled(list.size());
-    for (size_t i = 0; i < list.size(); ++i) {
-        size_t used = 0;
-        for (size_t n = std::min<size_t>(3, list.size() - i); n; --n) {   // cụm dài trước
-            const size_t pos = list[i].pos, length = list[i + n - 1].pos + list[i + n - 1].length - pos;
-            const std::u16string original = text.substr(pos, length), phrase = lower(original);
-            const std::u16string* right = find(phrase);
-            if (!right) continue;
-            if (lower(*right) != phrase) out.push_back({pos, length, likeCase(original, *right)});
-            used = n;
-            for (size_t k = 0; k < n; ++k) settled[i + k] = true;
-            break;
-        }
-        if (used) {
-            i += used - 1;
-            continue;
-        }
-        const std::u16string original = text.substr(list[i].pos, list[i].length), word = lower(original);
-        // Từ toàn chữ cái Latin có thể là tiếng Anh hay tên riêng nên không xét
-        if (std::all_of(word.begin(), word.end(), [](char16_t c) { return c < 0x80; }) ||
-            validSyllable(word) || foreign(text, list[i].pos, original) || known(&word, 1)) continue;
-        std::u16string fixed = fixOnset(word);
-        out.push_back({list[i].pos, list[i].length, fixed.empty() ? fixed : likeCase(original, fixed)});
-        settled[i] = true;
-    }
-    if (words_.empty()) return out;
-
     std::vector<std::u16string> spelled;
     for (const Word& w : list) spelled.push_back(text.substr(w.pos, w.length));
     auto joined = [&](size_t i) {   // chữ i và i + 1 chỉ cách nhau một dấu cách
-        return list[i].pos + list[i].length + 1 == list[i + 1].pos && text[list[i + 1].pos - 1] == u' ';
+        return i + 1 < list.size() && list[i].pos + list[i].length + 1 == list[i + 1].pos && text[list[i + 1].pos - 1] == u' ';
     };
+    auto report = [&](size_t i, size_t n, const std::u16string& right) {
+        const size_t pos = list[i].pos, length = list[i + n - 1].pos + list[i + n - 1].length - pos;
+        out.push_back({pos, length, likeCase(text.substr(pos, length), right)});
+    };
+    // Chữ nào đã thuộc một từ ghép có trong từ điển, hoặc đã báo lỗi, thì không xét nữa
+    std::vector<bool> settled(list.size());
+    auto settle = [&](size_t i, size_t n) { for (size_t k = 0; k < n; ++k) settled[i + k] = true; };
+
     for (size_t i = 0; i < list.size(); ++i)
-        for (size_t n = 2; n <= 4 && i + n <= list.size() && joined(i + n - 2); ++n)
-            if (known(&spelled[i], n)) for (size_t k = 0; k < n; ++k) settled[i + k] = true;
-    for (size_t i = 0; i + 1 < list.size(); ++i) {
-        if (settled[i] || settled[i + 1] || !joined(i) || !candidate(spelled[i], spelled[i + 1])) continue;
-        const std::u16string near = nearWord(spelled[i], spelled[i + 1]);
-        if (near.empty()) continue;
-        const size_t length = list[i + 1].pos + list[i + 1].length - list[i].pos;
-        out.push_back({list[i].pos, length, likeCase(text.substr(list[i].pos, length), near)});
-        settled[i] = settled[i + 1] = true;
+        for (size_t n = std::min<size_t>(3, list.size() - i); n; --n) {   // cụm dài trước
+            const size_t pos = list[i].pos, length = list[i + n - 1].pos + list[i + n - 1].length - pos;
+            const std::u16string phrase = lower(text.substr(pos, length));
+            const std::u16string* right = find(phrase);
+            if (!right) continue;
+            if (lower(*right) != phrase) report(i, n, *right);
+            settle(i, n);
+            i += n - 1;
+            break;
+        }
+    if (hasDictionary())
+        for (size_t i = 0; i < list.size(); ++i)
+            for (size_t n = 2; n <= 4 && i + n <= list.size() && joined(i + n - 2); ++n)
+                if (known(&spelled[i], n)) settle(i, n);
+
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (settled[i]) continue;
+        const std::u16string none, &before = i && joined(i - 1) ? spelled[i - 1] : none, &after = joined(i) ? spelled[i + 1] : none;
+        if (!misspelled(spelled[i], before, after)) continue;
+        if (!misplaced(lower(spelled[i])) && (known(&spelled[i], 1) || (foreign(text, list[i].pos, spelled[i]) && !joins(spelled[i], before, after)))) continue;
+        report(i, 1, nearest(spelled[i], before, after));
+        settled[i] = true;
+    }
+    if (hasDictionary()) {
+        for (size_t i = 0; i + 1 < list.size(); ++i) {
+            if (settled[i] || settled[i + 1] || !joined(i) || !candidate(spelled[i], spelled[i + 1])) continue;
+            const std::u16string near = nearWord(spelled[i], spelled[i + 1]);
+            if (near.empty()) continue;
+            report(i, 2, near);
+            settle(i, 2);
+        }
+        for (size_t i = 0; i < list.size(); ++i)
+            if (!settled[i] && !foreign(text, list[i].pos, spelled[i]))
+                if (const std::u16string right = swapped(lower(spelled[i])); !right.empty()) report(i, 1, right);
     }
     std::sort(out.begin(), out.end(), [](const SpellIssue& a, const SpellIssue& b) { return a.pos < b.pos; });
     return out;
@@ -464,8 +697,11 @@ bool Speller::checkTail(const std::u16string& text, std::u16string& wrong, std::
     }
     std::u16string original = tail.substr(list.back().pos);
     if (foreign(tail, list.back().pos, original)) return false;
-    std::u16string fixed = validSyllable(original) ? u"" : fixOnset(lower(original));
-    if (fixed.empty() || std::all_of(original.begin(), original.end(), [](char16_t c) { return c < 0x80; })) return false;
+    if (std::all_of(original.begin(), original.end(), [](char16_t c) { return c < 0x80; }) || !misspelled(original, {}, {})) return false;
+    const size_t before = list.size() - 2;
+    const std::u16string fixed = nearest(original, list.size() > 1 && list[before].pos + list[before].length + 1 == list.back().pos
+                                                       ? tail.substr(list[before].pos, list[before].length) : u"", {});
+    if (fixed.empty()) return false;
     wrong = original;
     right = likeCase(original, fixed);
     return true;

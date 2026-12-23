@@ -21,26 +21,28 @@ Cần Visual Studio với "Desktop development with C++".
     powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 Chạy `build\Release\LTAKey.exe`. Alt+Z hoặc bấm biểu tượng khay để bật/tắt.
-Mở LTAKey thì bảng điều khiển hiện ra (bỏ được trong mục Hệ thống); khi Windows tự mở (`--startup`) thì chỉ có biểu tượng khay.
+Mở LTAKey thì bảng điều khiển hiện ra (bỏ được trong mục "Cài đặt chung"); khi Windows tự mở (`--startup`) thì chỉ có biểu tượng khay.
 Bấm chuột phải vào biểu tượng, chọn "Cài đặt..." (hoặc mở LTAKey.exe lần nữa) để đổi cài đặt.
-Mục "Giao diện" chọn nền sáng, tối hoặc theo Windows, màu nhấn, màu chữ và màu viền (tắt được) của biểu tượng khay.
+Mục "Cài đặt chung" chọn nền sáng, tối hoặc theo Windows, màu nhấn, màu chữ và màu viền (tắt được) của biểu tượng khay.
 Cài đặt lưu trong `settings.ini`, `macro.txt`, `apps.txt` và `keymap.txt` cạnh `LTAKey.exe`.
-Bấm vào ô phím tắt rồi bấm tổ hợp phím mới để đổi; Delete để bỏ, Esc để giữ phím cũ. Cỡ cửa sổ đổi được trong mục "Giao diện".
-Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "Phím tắt".
+Bấm vào ô phím tắt rồi bấm tổ hợp phím mới để đổi; Delete để bỏ, Esc để giữ phím cũ. Cỡ cửa sổ đổi được trong mục "Cài đặt chung".
+Phím chức năng mặc định là Ctrl+Shift+Alt cùng F1..F12, xem mục "Nâng cao".
 
 ## Đóng gói
 
     powershell -ExecutionPolicy Bypass -File .\package.ps1
 
 Cần Inno Setup 6. Tạo trong `dist\`: bản portable (.zip), trình cài đặt (.exe), gói mã nguồn và mã SHA-256.
-Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.4.0`:
-nút "Kiểm tra cập nhật" trong mục "Thông tin" so tag của bản phát hành mới nhất với bản đang chạy.
+Số phiên bản lấy từ `CMakeLists.txt`. Khi phát hành trên GitHub thì đặt tag đúng số đó, ví dụ `v1.5.0`,
+và đính kèm `LTAKey-<phiên bản>-setup.exe`. LTAKey so tag của bản phát hành mới nhất với bản đang chạy, và khi người dùng bấm
+"Cập nhật ngay" thì tải đúng file đó, kiểm tra SHA-256 do GitHub công bố cùng chứng chỉ ký (`LTAKEY_SIGNER` trong
+`app/update_check.cpp`), rồi chạy với `/SILENT /RELAUNCH`. Đổi chứng chỉ thì phải đổi mã này trong một bản ký bằng chứng chỉ cũ trước.
 Muốn gói có chữ ký thì chạy `create-cert.ps1` một lần trước.
 
 ## Theo từng ứng dụng
 
 Bấm chuột phải vào biểu tượng khay để chọn luôn tắt hoặc luôn bật tiếng Việt trong ứng dụng
-đang dùng, hoặc sửa danh sách trong mục "Ứng dụng". Danh sách còn đặt
+đang dùng, hoặc sửa danh sách trong mục "Nâng cao". Danh sách còn đặt
 được bảng mã, kiểu gõ, gõ tắt và cách gửi phím, ví dụ `winword.exe = on charset=tcvn3`. Alt+Z trong ứng dụng có quy tắc riêng
 chỉ có tác dụng tới khi chuyển sang ứng dụng khác.
 
@@ -57,7 +59,7 @@ Quy tắc có thể kèm tiêu đề cửa sổ, ví dụ `chrome.exe "*Google D
 ## Hai cơ chế gõ
 
 - **Hook bàn phím** (mặc định): không cần cài gì.
-- **IME của Windows**: bấm "Cài..." trong mục "Hệ thống" (cần quyền admin một lần) rồi chọn ở ô "Cơ chế".
+- **IME của Windows**: chọn IME ở dòng "Cơ chế" thì nút "Cài IME" hiện ngay bên dưới (cần quyền admin một lần).
   DLL được chép vào `Program Files\LTAKey`. LTAKey.exe vẫn phải chạy. Khi IME đang cài khác bản đi kèm,
   LTAKey báo lúc khởi động và hiện nút "Cập nhật IME" trong cài đặt và menu khay. Gõ tắt lúc đang tắt tiếng Việt
   chỉ có ở cơ chế hook. Ứng dụng nào không hợp với IME thì đặt
@@ -66,12 +68,16 @@ Quy tắc có thể kèm tiêu đề cửa sổ, ví dụ `chrome.exe "*Google D
 ## Kiểm tra chính tả
 
 Dựa trên luật cấu tạo âm tiết, danh sách lỗi thường gặp trong `engine/spelling.cpp` và danh sách từ của
-Hồ Ngọc Đức (`third_party/wordlist`). Không hiểu ngữ cảnh. Thêm từ riêng trong `chinhta.txt`, mỗi dòng `sai = đúng`.
+Hồ Ngọc Đức (`third_party/wordlist`). Bắt được chữ sai cấu tạo, lẫn hỏi/ngã, sai phụ âm, thiếu dấu và gõ nhầm phím, kèm gợi ý.
+Không hiểu nghĩa của câu. Thêm từ riêng trong `chinhta.txt`, mỗi dòng `sai = đúng`.
 
-**Bằng AI** (tuỳ chọn): Công cụ > AI kiểm tra chính tả, nhập API key của Anthropic rồi chọn model Claude. Tìm được cả lỗi theo
-ngữ cảnh như "dành/giành". Chỉ gửi văn bản trong cửa sổ kiểm tra khi bấm "Kiểm tra bằng AI"; phí tính vào tài khoản API của bạn.
+Lời nhắc khi gõ hiện ở một ô nhỏ: Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua (cơ chế IME chỉ nhắc).
+
+**Bằng AI** (tuỳ chọn, chính xác nhất): mục "Công cụ, AI", chọn Gemini, ChatGPT, Claude, Groq, OpenRouter, DeepSeek, Mistral hoặc Grok rồi
+nhập API key. Gemini, Groq và OpenRouter có gói miễn phí. Tìm được cả lỗi theo ngữ cảnh như "dành/giành". Văn bản chỉ được gửi khi bấm
+"Kiểm tra bằng AI", hoặc khi bật "AI soát lỗi khi đang gõ" (mặc định tắt, xem `engine/live_check.h`); phí nếu có tính vào tài khoản của bạn.
 Key được mã hoá bằng DPAPI trong `ai.ini`. Câu hỏi và cách đọc trả lời ở `engine/ai_spelling.cpp`, phần gọi mạng ở `app/ai_check.cpp`.
-Với Opus và Sonnet, yêu cầu bật `fallbacks`: khi model từ chối thì Anthropic tự chuyển sang model dự phòng.
+Với Claude Opus và Sonnet, yêu cầu bật `fallbacks`: khi model từ chối thì Anthropic tự chuyển sang model dự phòng.
 
 ## Cấu trúc
 
@@ -86,7 +92,7 @@ Với Opus và Sonnet, yêu cầu bật `fallbacks`: khi model từ chối thì 
 
 ## Chưa có
 
-Tự tải và cài bản mới, bảng mã VNU, chuyển mã file RTF.
+Bảng mã VNU, chuyển mã file RTF.
 
 ## Giấy phép
 

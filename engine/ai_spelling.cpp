@@ -32,17 +32,46 @@ bool isWordChar(char16_t c) {
 
 bool startsWith(const std::string& s, const char* head) { return s.rfind(head, 0) == 0; }
 
+bool mentions(const std::string& s, const char* what) {   // what viết thường
+    std::string low = s;
+    for (char& c : low)
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    return low.find(what) != std::string::npos;
+}
+
+// Mỗi hãng đặt câu báo lỗi một chỗ: {"error":{"message"}}, [{"error":...}], {"error":"..."}, {"detail":"..."}
+std::string errorText(const json::Value& reply) {
+    const json::Value& root = reply.type == json::Value::Array && !reply.items.empty() ? reply.items[0] : reply;
+    for (const json::Value* v : {&root["error"]["message"], &root["error"], &root["detail"], &root["message"]})
+        if (!v->text.empty()) return v->text;
+    return {};
+}
+
+// Câu trả lời của model là JSON, có khi kèm ```json hoặc vài chữ ở hai đầu
+bool readMistakes(const std::string& answer, std::vector<AiFix>& fixes) {
+    const size_t from = answer.find('{'), to = answer.rfind('}');
+    json::Value result;
+    if (from == std::string::npos || to == std::string::npos || to < from || !json::parse(answer.substr(from, to - from + 1), result) ||
+        result["mistakes"].type != json::Value::Array)
+        return false;
+    for (const json::Value& m : result["mistakes"].items) {
+        AiFix f{fromUtf8(m["before"].text), fromUtf8(m["wrong"].text), fromUtf8(m["right"].text), fromUtf8(m["reason"].text)};
+        if (!f.wrong.empty() && !f.right.empty() && f.wrong != f.right) fixes.push_back(std::move(f));
+    }
+    return true;
+}
+
 }  // namespace
 
 bool aiUsesFallback(const std::string& model) {
     return startsWith(model, "claude-opus-5") || startsWith(model, "claude-sonnet-5-5") || startsWith(model, "claude-sonnet-5-6");
 }
 
-std::string aiRequest(const std::u16string& text, const std::string& model, bool modernTone, bool english) {
+std::string aiRequest(AiApi api, const std::u16string& text, const std::string& model, bool modernTone, bool english, bool typing) {
     std::u16string plain;
     for (const char16_t c : text)
         if (c != u'\r') plain += c;
-    const std::string system = std::string(
+    std::string system = std::string(
         "You proofread Vietnamese text. Find spelling mistakes: wrong letters, wrong or missing tone marks and diacritics, "
         "mixed-up pairs (d/gi/r, ch/tr, s/x, l/n, hỏi/ngã, final consonants), typing slips, wrongly joined or split words, "
         "and real words that are wrong in this context (for example \"dành\" and \"giành\").\n"
@@ -58,18 +87,54 @@ std::string aiRequest(const std::u16string& text, const std::string& model, bool
         "- right: what to write instead, keeping the letter case.\n"
         "- reason: a short explanation in " + (english ? "English" : "Vietnamese") + ", at most 12 words.\n"
         "Return an empty list when there are no mistakes.";
+    if (typing) system += "\nThe writer is still typing: the last sentence may be unfinished and the last word may be incomplete. Do not report that.";
     const char* schema =
         R"({"type":"object","properties":{"mistakes":{"type":"array","items":{"type":"object","properties":{)"
         R"("before":{"type":"string"},"wrong":{"type":"string"},"right":{"type":"string"},"reason":{"type":"string"}},)"
         R"("required":["before","wrong","right","reason"],"additionalProperties":false}}},"required":["mistakes"],"additionalProperties":false})";
+    const std::string material = json::quote("<text>\n" + toUtf8(plain) + "\n</text>");
+    if (api != AiApi::Claude) {
+        system += "\nAnswer with JSON only, in exactly this form: "
+                  "{\"mistakes\":[{\"before\":\"\",\"wrong\":\"\",\"right\":\"\",\"reason\":\"\"}]}";
+        std::string body = "{\"model\":" + json::quote(model) + ",\"messages\":[{\"role\":\"system\",\"content\":" + json::quote(system) +
+                           "},{\"role\":\"user\",\"content\":" + material + "}]";
+        if (api == AiApi::ChatSchema)
+            body += std::string(",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"mistakes\",\"strict\":true,\"schema\":") + schema + "}}";
+        if (api == AiApi::ChatJson) body += ",\"response_format\":{\"type\":\"json_object\"}";
+        return body + "}";
+    }
     std::string body = "{\"model\":" + json::quote(model) + ",\"max_tokens\":16000,\"system\":" + json::quote(system) +
-                       ",\"messages\":[{\"role\":\"user\",\"content\":" + json::quote("<text>\n" + toUtf8(plain) + "\n</text>") +
-                       "}],\"output_config\":{\"effort\":\"medium\",\"format\":{\"type\":\"json_schema\",\"schema\":" + schema + "}}";
+                       ",\"messages\":[{\"role\":\"user\",\"content\":" + material +
+                       "}],\"output_config\":{\"effort\":\"" + (typing ? "low" : "medium") + "\",\"format\":{\"type\":\"json_schema\",\"schema\":" + schema + "}}";
     if (aiUsesFallback(model)) body += ",\"fallbacks\":\"default\"";
     return body + "}";
 }
 
-AiReply readAiReply(int http, const std::string& body) {
+bool aiFormatRejected(int http, const std::string& body) {
+    if (http != 400 && http != 404 && http != 422) return false;
+    return mentions(body, "response_format") || mentions(body, "json_schema") || mentions(body, "json_object") ||
+           mentions(body, "structured output") || mentions(body, "json mode");
+}
+
+std::vector<std::string> readAiModels(const std::string& body) {
+    std::vector<std::string> names;
+    json::Value root;
+    if (!json::parse(body, root)) return names;
+    for (const json::Value& m : root["data"].items) {
+        std::string id = m["id"].text;
+        if (startsWith(id, "models/")) id.erase(0, 7);
+        bool usable = !id.empty() && id.size() <= 100;
+        for (const char c : id) usable = usable && c > ' ' && c <= '~' && c != '"' && c != '\\';
+        for (const char* other : {"embed", "image", "imagen", "tts", "audio", "live", "veo", "whisper", "moderation", "realtime", "transcri", "dall-e",
+                                  "guard", "orpheus", "sora", "video", "voice", "voxtral", "ocr", "computer-use", "robotics", "lyria", "aqa"})
+            usable = usable && !mentions(id, other);
+        if (usable && std::find(names.begin(), names.end(), id) == names.end()) names.push_back(id);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+AiReply readAiReply(AiApi api, int http, const std::string& body) {
     AiReply reply;
     if (!http) {
         reply.status = AiStatus::NoConnection;
@@ -78,14 +143,31 @@ AiReply readAiReply(int http, const std::string& body) {
     json::Value root;
     const bool valid = json::parse(body, root);
     if (http != 200) {
-        reply.detail = fromUtf8(root["error"]["message"].text);
-        const std::string& type = root["error"]["type"].text;
-        reply.status = http == 401 ? AiStatus::BadKey : http == 402 || type == "billing_error" ? AiStatus::NoMoney
+        const std::string message = errorText(root), type = root["error"]["type"].text;
+        reply.detail = fromUtf8(message);
+        // Gemini và Grok báo key sai bằng 400; OpenAI báo hết tiền bằng 429
+        const bool badKey = http == 401 || (http == 400 && mentions(message, "api key")), noMoney = mentions(body, "insufficient_quota");
+        reply.status = badKey ? AiStatus::BadKey : http == 402 || noMoney || type == "billing_error" ? AiStatus::NoMoney
                      : http == 403 ? AiStatus::NotAllowed : http == 404 ? AiStatus::NoModel : http == 413 ? AiStatus::TooLong
                      : http == 429 ? AiStatus::TooMany : http >= 500 ? AiStatus::Busy : AiStatus::Other;
         return reply;
     }
     const json::Value& usage = root["usage"];
+    if (api != AiApi::Claude) {
+        if (const double n = usage["total_tokens"].number; n > 0 && n < 1e8) reply.tokens = static_cast<int>(n);
+        reply.status = AiStatus::Unreadable;
+        if (!valid || root["choices"].items.empty()) return reply;
+        const json::Value& choice = root["choices"].items[0];
+        const json::Value& message = choice["message"];
+        const std::string& end = choice["finish_reason"].text;
+        if (end == "length") reply.status = AiStatus::TooLong;
+        if (end == "content_filter" || !message["refusal"].text.empty()) reply.status = AiStatus::Refused;
+        if (reply.status != AiStatus::Unreadable) return reply;
+        std::string answer = message["content"].text;
+        for (const json::Value& part : message["content"].items) answer += part["text"].text;
+        if (readMistakes(answer, reply.fixes)) reply.status = AiStatus::Ok;
+        return reply;
+    }
     for (const char* k : {"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"})
         if (const double n = usage[k].number; n > 0 && n < 1e8) reply.tokens += static_cast<int>(n);
     reply.status = AiStatus::Unreadable;
@@ -97,13 +179,7 @@ AiReply readAiReply(int http, const std::string& body) {
     const std::string* answer = nullptr;   // câu trả lời là khối chữ cuối cùng
     for (const json::Value& block : root["content"].items)
         if (block["type"].text == "text") answer = &block["text"].text;
-    json::Value result;
-    if (!answer || !json::parse(*answer, result) || result["mistakes"].type != json::Value::Array) return reply;
-    for (const json::Value& m : result["mistakes"].items) {
-        AiFix f{fromUtf8(m["before"].text), fromUtf8(m["wrong"].text), fromUtf8(m["right"].text), fromUtf8(m["reason"].text)};
-        if (!f.wrong.empty() && !f.right.empty() && f.wrong != f.right) reply.fixes.push_back(std::move(f));
-    }
-    reply.status = AiStatus::Ok;
+    if (answer && readMistakes(*answer, reply.fixes)) reply.status = AiStatus::Ok;
     return reply;
 }
 

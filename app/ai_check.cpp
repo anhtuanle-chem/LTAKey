@@ -1,6 +1,8 @@
 #include "ai_check.h"
 
 #include <dpapi.h>
+#include <objbase.h>
+#include <uiautomation.h>
 
 #include <iterator>
 #include <vector>
@@ -9,18 +11,48 @@
 #include "settings.h"
 #include "ui.h"
 
-const AiModel kAiModels[] = {
-    {L"claude-opus-5-6", L"Claude Opus 5.6 (kỹ nhất)", L"Claude Opus 5.6 (most thorough)"},
-    {L"claude-sonnet-5-6", L"Claude Sonnet 5.6 (rẻ hơn)", L"Claude Sonnet 5.6 (cheaper)"},
-    {L"claude-haiku-5-5", L"Claude Haiku 5.5 (rẻ nhất)", L"Claude Haiku 5.5 (cheapest)"},
-};
-const int kAiModelCount = static_cast<int>(std::size(kAiModels));
+// Địa chỉ, tên model và gói miễn phí lấy từ tài liệu của từng hãng ngày 23/12/2026
+const std::vector<AiProvider>& aiProviders() {
+    using A = vk::AiApi;
+    static const std::vector<AiProvider> all = {
+        {L"gemini", L"Google Gemini", L"generativelanguage.googleapis.com", L"/v1beta/openai", L"https://aistudio.google.com/apikey", A::ChatSchema, true, L"Chỉ cần tài khoản Google. Nên bắt đầu ở đây.", L"Needs only a Google account. Start here.",
+         L"Có gói miễn phí, chỉ cần tài khoản Google. Ở gói miễn phí, Google có thể dùng văn bản bạn gửi để cải thiện sản phẩm của họ.",
+         L"Has a free tier; you only need a Google account. On the free tier, Google may use the text you send to improve its products.",
+         {L"gemini-3.8-flash", L"gemini-3.6-flash", L"gemini-3.5-flash-lite"}},
+        {L"openai", L"ChatGPT (OpenAI)", L"api.openai.com", L"/v1", L"https://platform.openai.com/api-keys", A::ChatSchema, false, nullptr, nullptr,
+         L"API của ChatGPT không có gói miễn phí. Phí tính theo lượng chữ, vào tài khoản OpenAI của bạn.",
+         L"The ChatGPT API has no free tier. Usage is billed to your OpenAI account.",
+         {L"gpt-6.2-sol", L"gpt-6.3-astra", L"gpt-6.1-terra", L"gpt-6-luna"}},
+        {L"claude", L"Claude (Anthropic)", L"api.anthropic.com", L"/v1", L"https://platform.claude.com/settings/keys", A::Claude, false, nullptr, nullptr,
+         L"Phí tính theo lượng chữ, vào tài khoản API của bạn. Với Claude Opus 5.6, Anthropic lưu văn bản 30 ngày.",
+         L"Usage is billed to your API account. With Claude Opus 5.6, Anthropic keeps the text for 30 days.",
+         {L"claude-opus-5-6", L"claude-sonnet-5-6", L"claude-haiku-5-5"}},
+        {L"groq", L"Groq", L"api.groq.com", L"/openai/v1", L"https://console.groq.com/keys", A::ChatSchema, true, L"Trả lời rất nhanh, chạy các model mở.", L"Very fast answers from open models.",
+         L"Có gói miễn phí, giới hạn số lần và lượng chữ mỗi ngày. Chạy các model mở, trả lời rất nhanh.",
+         L"Has a free plan with daily limits. Runs open models and answers very fast.",
+         {L"openai/gpt-oss-120b", L"openai/gpt-oss-20b"}},
+        {L"openrouter", L"OpenRouter", L"openrouter.ai", L"/api/v1", L"https://openrouter.ai/settings/keys", A::ChatSchema, true, L"Nhiều model miễn phí, khoảng 50 lần mỗi ngày.", L"Many free models, about 50 requests a day.",
+         L"Có nhiều model miễn phí, khoảng 50 lần mỗi ngày. Văn bản đi qua OpenRouter rồi tới hãng chạy model đó.",
+         L"Has many free models, about 50 requests a day. Text goes through OpenRouter to whoever runs the model.",
+         {L"openrouter/free", L"google/gemma-4-31b-it:free"}},
+        {L"deepseek", L"DeepSeek", L"api.deepseek.com", L"", L"https://platform.deepseek.com/api_keys", A::ChatJson, false, nullptr, nullptr,
+         L"Không có gói miễn phí, phí tính theo lượng chữ.", L"No free tier. Billed by usage.",
+         {L"deepseek-flash", L"deepseek-v4-pro"}},
+        {L"mistral", L"Mistral", L"api.mistral.ai", L"/v1", L"https://console.mistral.ai/api-keys", A::ChatJson, false, nullptr, nullptr,
+         L"Phí tính theo lượng chữ. Xem giá và hạn mức trên trang của Mistral.", L"Billed by usage. See Mistral's site for prices and limits.",
+         {L"mistral-large-latest", L"mistral-medium-latest"}},
+        {L"grok", L"Grok (xAI)", L"api.x.ai", L"/v1", L"https://console.x.ai", A::ChatJson, false, nullptr, nullptr,
+         L"Không có gói miễn phí, phí tính theo lượng chữ.", L"No free tier. Billed by usage.",
+         {L"grok-4.7", L"grok-4.6", L"grok-4.5"}},
+    };
+    return all;
+}
 
 namespace {
 
-constexpr wchar_t kFile[] = L"ai.ini", kSection[] = L"AI", kHost[] = L"api.anthropic.com";
+constexpr wchar_t kFile[] = L"ai.ini", kSection[] = L"AI";   // bản 1.4.0 để key của Claude ngay trong [AI]
 
-std::string narrow(const std::wstring& s) {   // tên model chỉ có chữ thường, số, dấu - và .
+std::string narrow(const std::wstring& s) {   // chỉ dùng cho tên model, xem modelName()
     std::string out;
     for (const wchar_t c : s) out += static_cast<char>(c);
     return out;
@@ -71,27 +103,74 @@ struct Request {
     HWND window;
     UINT message;
     AiConfig config;
-    std::string body;   // rỗng: chỉ thử key
+    std::string body, plainBody;   // rỗng: chỉ thử key. plainBody: gửi lại khi máy chủ không nhận mẫu trả lời
+    bool typing = false;
 };
+
+// Con trỏ đang ở ô mật khẩu, hoặc không hỏi được ứng dụng: khi đó không gửi gì
+bool secretField() {
+    GUITHREADINFO gui{sizeof(gui)};
+    if (!GetGUIThreadInfo(0, &gui)) return true;
+    wchar_t cls[32] = L"";
+    if (gui.hwndFocus) GetClassNameW(gui.hwndFocus, cls, static_cast<int>(std::size(cls)));
+    if (!lstrcmpiW(cls, L"Edit") && (GetWindowLongPtrW(gui.hwndFocus, GWL_STYLE) & ES_PASSWORD)) return true;
+    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return true;
+    BOOL secret = TRUE;
+    IUIAutomation* automation = nullptr;
+    IUIAutomationElement* focus = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation))) &&
+        SUCCEEDED(automation->GetFocusedElement(&focus)) && focus && FAILED(focus->get_CurrentIsPassword(&secret)))
+        secret = TRUE;
+    if (focus) focus->Release();
+    if (automation) automation->Release();
+    CoUninitialize();
+    return secret != FALSE;
+}
+
+void work(const Request& r) {
+    if (r.typing && secretField()) {
+        r.job->skipped = true;
+        return;
+    }
+    const AiProvider& p = aiProviders()[r.config.provider];
+    const std::wstring base = p.base;
+    const bool claude = p.api == vk::AiApi::Claude;
+    std::wstring headers = L"content-type: application/json\r\n";
+    headers += claude ? L"anthropic-version: 2026-10-21\r\nx-api-key: " + r.config.key + L"\r\n" : L"Authorization: Bearer " + r.config.key + L"\r\n";
+    if (r.body.empty()) {
+        // Danh sách model của OpenRouter ai cũng xem được, nên phải hỏi riêng về key
+        const bool router = !wcscmp(p.id, L"openrouter");
+        HttpReply http = https(L"GET", p.host, base + (router ? L"/key" : claude ? L"/models?limit=100" : L"/models"), headers, {}, false, 20);
+        if (http.status == 200) {
+            r.job->reply.status = vk::AiStatus::Ok;
+            if (router) http = https(L"GET", p.host, base + L"/models", {}, {}, false, 20);
+            for (const std::string& m : vk::readAiModels(http.body))
+                if (!router || m == "openrouter/free" || (m.size() > 5 && !m.compare(m.size() - 5, 5, ":free"))) r.job->models.emplace_back(m.begin(), m.end());
+        } else {
+            r.job->reply = vk::readAiReply(p.api, static_cast<int>(http.status), http.body);
+        }
+    } else {
+        if (claude && vk::aiUsesFallback(narrow(r.config.model))) headers += L"anthropic-beta: server-side-fallback-2026-07-01\r\n";
+        const std::wstring path = base + (claude ? L"/messages" : L"/chat/completions");
+        HttpReply http = https(L"POST", p.host, path, headers, r.body, false, r.typing ? 30 : 300);
+        if (!r.plainBody.empty() && vk::aiFormatRejected(static_cast<int>(http.status), http.body))
+            http = https(L"POST", p.host, path, headers, r.plainBody, false, r.typing ? 30 : 300);
+        r.job->reply = vk::readAiReply(p.api, static_cast<int>(http.status), http.body);
+    }
+    SecureZeroMemory(headers.data(), headers.size() * sizeof(wchar_t));
+}
 
 DWORD WINAPI worker(void* p) {
     const std::unique_ptr<Request> r(static_cast<Request*>(p));
-    std::wstring headers = L"content-type: application/json\r\nanthropic-version: 2026-10-21\r\nx-api-key: " + r->config.key + L"\r\n";
-    if (!r->body.empty() && vk::aiUsesFallback(narrow(r->config.model))) headers += L"anthropic-beta: server-side-fallback-2026-07-01\r\n";
-    const HttpReply http = r->body.empty()
-        ? https(L"GET", kHost, L"/v1/models/" + r->config.model, headers, {}, false, 20)
-        : https(L"POST", kHost, L"/v1/messages", headers, r->body, false, 300);
-    SecureZeroMemory(headers.data(), headers.size() * sizeof(wchar_t));
-    if (r->body.empty() && http.status == 200) r->job->reply.status = vk::AiStatus::Ok;
-    else r->job->reply = vk::readAiReply(static_cast<int>(http.status), http.body);
+    work(*r);
     r->job->done = true;
     PostMessageW(r->window, r->message, 0, 0);   // cửa sổ có thể đã đóng
     return 0;
 }
 
-std::shared_ptr<AiJob> start(HWND window, UINT message, const AiConfig& c, std::string body) {
+std::shared_ptr<AiJob> start(HWND window, UINT message, const AiConfig& c, std::string body, std::string plainBody, bool typing = false) {
     auto job = std::make_shared<AiJob>();
-    auto r = std::make_unique<Request>(Request{job, window, message, c, std::move(body)});
+    auto r = std::make_unique<Request>(Request{job, window, message, c, std::move(body), std::move(plainBody), typing});
     HANDLE thread = CreateThread(nullptr, 0, worker, r.get(), 0, nullptr);
     if (!thread) return nullptr;
     r.release();
@@ -99,10 +178,23 @@ std::shared_ptr<AiJob> start(HWND window, UINT message, const AiConfig& c, std::
     return job;
 }
 
-bool plainName(const std::wstring& s) {   // tên model được ghép vào địa chỉ
+bool modelName(const std::wstring& s) {
     for (const wchar_t c : s)
-        if (!((c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'-' || c == L'.')) return false;
-    return !s.empty();
+        if (c <= L' ' || c > L'~' || c == L'"' || c == L'\\') return false;
+    return !s.empty() && s.size() <= 100;
+}
+
+std::wstring readIni(const wchar_t* section, const wchar_t* name) {
+    wchar_t text[8192];
+    GetPrivateProfileStringW(section, name, L"", text, static_cast<DWORD>(std::size(text)), dataPath(kFile).c_str());
+    return text;
+}
+
+int indexOf(const std::wstring& id) {
+    const auto& all = aiProviders();
+    for (int i = 0; i < static_cast<int>(all.size()); ++i)
+        if (id == all[i].id) return i;
+    return -1;
 }
 
 }  // namespace
@@ -114,14 +206,20 @@ bool aiKeyLooksValid(const std::wstring& key) {
     return key.size() >= 20 && key.size() <= 500;
 }
 
-AiConfig loadAiConfig() {
-    const std::wstring file = dataPath(kFile);
-    wchar_t text[8192];
+AiConfig loadAiConfig(int provider) {
     AiConfig c;
-    GetPrivateProfileStringW(kSection, L"Model", kAiModels[0].id, text, static_cast<DWORD>(std::size(text)), file.c_str());
-    c.model = plainName(text) ? text : kAiModels[0].id;
-    GetPrivateProfileStringW(kSection, L"Key", L"", text, static_cast<DWORD>(std::size(text)), file.c_str());
-    c.key = unprotect(text);
+    const std::wstring oldKey = readIni(kSection, L"Key");
+    c.provider = provider >= 0 ? provider : indexOf(readIni(kSection, L"Provider"));
+    if (c.provider < 0) c.provider = oldKey.empty() ? 0 : indexOf(L"claude");
+    const AiProvider& p = aiProviders()[c.provider];
+    std::wstring key = readIni(p.id, L"Key");
+    c.model = readIni(p.id, L"Model");
+    if (key.empty() && p.api == vk::AiApi::Claude) {
+        key = oldKey;
+        c.model = readIni(kSection, L"Model");
+    }
+    if (!modelName(c.model)) c.model = p.models[0];
+    c.key = unprotect(key);
     if (!aiKeyLooksValid(c.key)) c.key.clear();
     return c;
 }
@@ -129,35 +227,49 @@ AiConfig loadAiConfig() {
 bool saveAiConfig(const AiConfig& c) {
     const std::wstring file = dataPath(kFile), secret = c.key.empty() ? L"" : protect(c.key);
     if (!c.key.empty() && secret.empty()) return false;
-    return WritePrivateProfileStringW(kSection, L"Model", c.model.c_str(), file.c_str()) &&
-           WritePrivateProfileStringW(kSection, L"Key", secret.empty() ? nullptr : secret.c_str(), file.c_str());
+    const AiProvider& p = aiProviders()[c.provider];
+    if (p.api == vk::AiApi::Claude) {   // chỗ cũ của bản 1.4.0
+        WritePrivateProfileStringW(kSection, L"Key", nullptr, file.c_str());
+        WritePrivateProfileStringW(kSection, L"Model", nullptr, file.c_str());
+    } else if (const std::wstring oldKey = readIni(kSection, L"Key"); !oldKey.empty()) {   // dọn sang mục riêng để không mất key Claude
+        if (!WritePrivateProfileStringW(L"claude", L"Key", oldKey.c_str(), file.c_str()) ||
+            !WritePrivateProfileStringW(L"claude", L"Model", readIni(kSection, L"Model").c_str(), file.c_str()))
+            return false;
+        WritePrivateProfileStringW(kSection, L"Key", nullptr, file.c_str());
+        WritePrivateProfileStringW(kSection, L"Model", nullptr, file.c_str());
+    }
+    return WritePrivateProfileStringW(kSection, L"Provider", p.id, file.c_str()) &&
+           WritePrivateProfileStringW(p.id, L"Model", c.model.c_str(), file.c_str()) &&
+           WritePrivateProfileStringW(p.id, L"Key", secret.empty() ? nullptr : secret.c_str(), file.c_str());
 }
 
-std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone) {
+std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing) {
     const bool english = *T(L"v", L"e") == L'e';
-    return start(window, message, c, vk::aiRequest(text, narrow(c.model), modernTone, english));
+    const vk::AiApi api = aiProviders()[c.provider].api;
+    auto request = [&](vk::AiApi a) { return vk::aiRequest(a, text, narrow(c.model), modernTone, english, typing); };
+    return start(window, message, c, request(api), api == vk::AiApi::Claude ? std::string() : request(vk::AiApi::ChatPlain), typing);
 }
 
-std::shared_ptr<AiJob> startAiKeyTest(HWND window, UINT message, const AiConfig& c) { return start(window, message, c, {}); }
+std::shared_ptr<AiJob> startAiKeyTest(HWND window, UINT message, const AiConfig& c) { return start(window, message, c, {}, {}); }
 
-std::wstring aiErrorText(const vk::AiReply& r) {
+std::wstring aiErrorText(const vk::AiReply& r, int provider) {
     using S = vk::AiStatus;
     const wchar_t* text = L"";
     switch (r.status) {
         case S::Ok: return {};
-        case S::NoConnection: text = T(L"Không nối được tới máy chủ của Anthropic. Hãy kiểm tra mạng rồi thử lại.", L"Could not reach Anthropic. Check your connection and try again."); break;
-        case S::BadKey: text = T(L"API key không đúng hoặc đã bị xoá. Hãy nhập lại trong Cài đặt AI.", L"The API key is wrong or was deleted. Enter it again in AI settings."); break;
-        case S::NoMoney: text = T(L"Tài khoản API có vấn đề về thanh toán. Hãy xem mục Billing trong Claude Console.", L"Your API account has a billing problem. See Billing in the Claude Console."); break;
-        case S::NotAllowed: text = T(L"API key này không có quyền dùng model đã chọn.", L"This API key may not use the chosen model."); break;
-        case S::NoModel: text = T(L"Tài khoản của bạn không có model này. Hãy chọn model khác trong Cài đặt AI.", L"This model is not available to your account. Choose another in AI settings."); break;
-        case S::TooLong: text = T(L"Văn bản quá dài cho một lần. Hãy chia nhỏ rồi thử lại.", L"The text is too long for one check. Split it and try again."); break;
-        case S::TooMany: text = T(L"Đã gửi quá nhiều lần hoặc hết hạn mức. Hãy đợi một lúc rồi thử lại.", L"Too many requests, or the spending limit was reached. Wait and try again."); break;
-        case S::Busy: text = T(L"Máy chủ của Anthropic đang bận. Hãy thử lại sau.", L"Anthropic's servers are busy. Try again later."); break;
-        case S::Refused: text = T(L"AI từ chối kiểm tra văn bản này.", L"The AI declined to check this text."); break;
-        case S::Unreadable: text = T(L"AI trả lời không đúng dạng. Hãy thử lại.", L"The AI's answer could not be read. Try again."); break;
-        case S::Other: text = T(L"Máy chủ của Anthropic báo lỗi.", L"Anthropic returned an error."); break;
+        case S::NoConnection: text = T(L"không nối được tới máy chủ. Hãy kiểm tra mạng rồi thử lại.", L"could not connect. Check your connection and try again."); break;
+        case S::BadKey: text = T(L"API key không đúng hoặc đã bị xoá. Hãy nhập lại trong Cài đặt AI.", L"the API key is wrong or was deleted. Enter it again in AI settings."); break;
+        case S::NoMoney: text = T(L"tài khoản đã hết tiền hoặc hết hạn mức. Hãy xem phần thanh toán trên trang của hãng.", L"your account is out of credit or quota. See billing on the provider's site."); break;
+        case S::NotAllowed: text = T(L"API key này không có quyền dùng model đã chọn.", L"this API key may not use the chosen model."); break;
+        case S::NoModel: text = T(L"không có model này. Bấm \"Thử key\" trong Cài đặt AI để lấy danh sách model mới rồi chọn lại.", L"this model is not available. Click \"Test key\" in AI settings to get the current list, then choose again."); break;
+        case S::TooLong: text = T(L"văn bản quá dài cho một lần. Hãy chia nhỏ rồi thử lại.", L"the text is too long for one check. Split it and try again."); break;
+        case S::TooMany: text = T(L"đã gửi quá nhiều lần hoặc hết lượt miễn phí. Hãy đợi một lúc rồi thử lại, hoặc chọn hãng khác.", L"too many requests, or the free quota is used up. Wait and try again, or choose another provider."); break;
+        case S::Busy: text = T(L"máy chủ đang bận. Hãy thử lại sau.", L"the servers are busy. Try again later."); break;
+        case S::Refused: text = T(L"AI từ chối kiểm tra văn bản này.", L"the AI declined to check this text."); break;
+        case S::Unreadable: text = T(L"AI trả lời không đúng dạng. Hãy thử lại hoặc chọn model khác.", L"the answer could not be read. Try again or choose another model."); break;
+        case S::Other: text = T(L"máy chủ báo lỗi.", L"the server returned an error."); break;
     }
-    std::wstring all = text;
+    std::wstring all = std::wstring(aiProviders()[provider].name) + L": " + text;
     if (!r.detail.empty()) all += L"\n\n" + std::wstring(r.detail.begin(), r.detail.end()).substr(0, 400);
     return all;
 }

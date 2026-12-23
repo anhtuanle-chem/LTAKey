@@ -21,16 +21,14 @@ public:
     static SpellWindow* current;
 
 private:
-    enum { kText = 100, kList, kClipboard, kFix, kCopy, kWords, kStatus, kAi, kAiSettings, kGuide, kFixOne, kIgnore };
+    enum { kText = 100, kList, kClipboard, kFix, kCopy, kWords, kStatus, kAi, kAiSettings, kGuide, kFixOne, kIgnore, kIntro };
     struct Row { size_t pos; std::u16string wrong, right, reason; };
 
     void build() override {
         INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_LISTVIEW_CLASSES};
         InitCommonControlsEx(&icc);
-        label(T(L"Dán hoặc gõ văn bản vào đây. \"Kiểm tra\" chạy ngay trên máy bạn. \"Kiểm tra bằng AI\" hiểu ngữ cảnh hơn, nhưng gửi "
-                L"văn bản trong ô này tới Anthropic.",
-                L"Paste or type text here. \"Check\" runs on your computer. \"Check with AI\" understands context better, but sends the text "
-                L"in this box to Anthropic."), 16, 10, 608, 38);
+        add(L"STATIC", L"", SS_NOPREFIX, kIntro, 16, 10, 608, 38);
+        showIntro();
         SendMessageW(add(L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | ES_NOHIDESEL,
                          kText, 16, 52, 608, 164, WS_EX_CLIENTEDGE), EM_SETLIMITTEXT, 0, 0);
         tip(button(T(L"Lấy từ clipboard", L"From clipboard"), kClipboard, 16, 226, 130),
@@ -40,12 +38,12 @@ private:
             T(L"Tìm chữ viết sai cấu tạo và các lỗi thường gặp bằng từ điển trên máy. Nhanh, không cần mạng, nhưng không hiểu nghĩa của câu.",
               L"Finds malformed words and common mistakes with the built-in dictionary. Fast and offline, but does not understand the sentence."));
         tip(button(T(L"Kiểm tra bằng AI", L"Check with AI"), kAi, 254, 226, 140),
-            T(L"Gửi văn bản trong ô tới Claude để tìm cả lỗi sai theo ngữ cảnh, ví dụ \"dành\" và \"giành\". Cần API key, có tính phí. "
+            T(L"Gửi văn bản trong ô tới AI bạn đã chọn để tìm cả lỗi sai theo ngữ cảnh, ví dụ \"dành\" và \"giành\". Cần API key. "
               L"Đừng gửi mật khẩu hay nội dung cần giữ kín.",
-              L"Sends the text to Claude, which also finds words that are wrong in context. Needs an API key and costs money. "
+              L"Sends the text to the AI you chose, which also finds words that are wrong in context. Needs an API key. "
               L"Do not send passwords or confidential text."));
         tip(button(T(L"Cài đặt AI...", L"AI settings..."), kAiSettings, 402, 226, 98),
-            T(L"Nhập API key và chọn model.", L"Enter the API key and choose the model."));
+            T(L"Chọn Gemini, ChatGPT, Claude hoặc AI khác, nhập API key và chọn model.", L"Choose Gemini, ChatGPT, Claude or another AI, enter its API key and pick a model."));
         button(T(L"Hướng dẫn", L"Guide"), kGuide, 508, 226, 116);
         add(L"STATIC", L"", SS_NOPREFIX | SS_ENDELLIPSIS, kStatus, 16, 263, 608, 20);
         HWND list = add(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, kList, 16, 288, 608, 150,
@@ -139,12 +137,23 @@ private:
         const AiConfig c = loadAiConfig();
         if (c.key.empty()) {
             status(T(L"Cần API key để dùng AI. Nhập key rồi bấm lại nút này.", L"The AI needs an API key. Enter it, then click again."));
-            return showAiSettings();
+            return aiSettings();
         }
+        provider_ = c.provider;
         job_ = startAiSpelling(hwnd_, kPosted, c, s, speller_.modernTone);
         if (!job_) return warn(T(L"Không bắt đầu được, hãy thử lại.", L"Could not start, try again."));
         SetWindowTextW(item(kAi), T(L"Thôi chờ", L"Stop waiting"));
         status(T(L"Đang chờ AI. Văn bản dài có thể mất vài phút...", L"Waiting for the AI. Long texts can take a few minutes..."));
+    }
+    void showIntro() {
+        const std::wstring ai = aiProviders()[loadAiConfig().provider].name;
+        SetWindowTextW(item(kIntro), (T(L"Nên dùng \"Kiểm tra bằng AI\" để soát chính xác nhất, vì AI hiểu nghĩa của câu. \"Kiểm tra\" chạy trên máy, nhanh nhưng bỏ sót "
+                                        L"nhiều hơn. Khi dùng AI, văn bản trong ô được gửi tới ",
+                                        L"\"Check with AI\" is the most accurate because it understands the sentence. \"Check\" runs on your computer: fast, but it "
+                                        L"misses more. With AI, the text in this box is sent to ") + ai + L".").c_str());
+    }
+    static void aiSettings() {
+        showAiSettings([] { if (current) current->showIntro(); });
     }
     void finishWaiting() {
         job_.reset();
@@ -156,7 +165,7 @@ private:
         finishWaiting();
         if (reply.status != vk::AiStatus::Ok) {
             status(T(L"AI chưa kiểm tra được.", L"The AI check did not finish."));
-            return warn(aiErrorText(reply));
+            return warn(aiErrorText(reply, provider_));
         }
         ai_ = true;
         checked_ = content();   // có thể đã sửa trong lúc chờ
@@ -266,7 +275,7 @@ private:
                 return;
             case kWords: return actions_.editWords();
             case kAi: return askAi();
-            case kAiSettings: return showAiSettings();
+            case kAiSettings: return aiSettings();
             case kGuide: return help();
             case kClipboard: {
                 std::wstring s;
@@ -291,6 +300,7 @@ private:
     std::u16string checked_;      // văn bản mà vị trí trong rows_ đang tính theo
     bool ai_ = false, busy_ = false;
     std::shared_ptr<AiJob> job_;
+    int provider_ = 0;            // hãng mà job_ đang hỏi
 };
 SpellWindow* SpellWindow::current = nullptr;
 

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace vk {
@@ -34,16 +35,27 @@ private:
     const std::u16string* find(const std::u16string& phrase) const;
     // Từ gần giống nhất với cụm hai chữ này, rỗng nếu cụm đó ổn hoặc không có gì gần
     std::u16string nearWord(const std::u16string& a, const std::u16string& b) const;
+    // Chữ này không phải tiếng Việt (sai cấu tạo hoặc không từ nào dùng); before, after: chữ đứng cạnh, rỗng nếu không có
+    bool misspelled(const std::u16string& word, const std::u16string& before, const std::u16string& after) const;
+    // Chữ đúng gần nhất với một chữ gõ sai, ưu tiên chữ ghép được với chữ đứng cạnh
+    std::u16string nearest(const std::u16string& word, const std::u16string& before, const std::u16string& after) const;
+    std::u16string unglue(const std::u16string& w, size_t pieces) const;
+    bool known(const std::u16string& phrase) const;
+    std::u16string swapped(const std::u16string& w) const;
+    bool joins(const std::u16string& word, const std::u16string& before, const std::u16string& after) const;
+    size_t uses(const std::u16string& key) const;   // số từ trong từ điển có âm tiết này
     bool known(const std::u16string* words, size_t count) const;
     std::u16string lookUp(const std::u16string& key) const;
 
     std::map<std::u16string, std::u16string> common_, user_;
     struct Entry { uint64_t hash; uint32_t offset; };
-    std::vector<Entry> words_;      // từ ghép 2-4 chữ, xếp theo hash
+    std::vector<Entry> words_;      // từ 1-4 chữ, xếp theo hash
+    std::unordered_map<std::u16string, uint32_t> uses_;
     std::string source_;            // nội dung từ điển, để lấy lại cách viết của từ
 };
 
 // Đổi cách đặt dấu ở vần oa, oe, uy: hòa <-> hoà. Chữ khác giữ nguyên.
+bool isVietnameseLetter(char16_t c);   // gồm cả chữ Latin không dấu
 std::u16string withToneStyle(const std::u16string& text, bool modern);
 bool validSyllable(const std::u16string& word);   // chữ hoa hay thường đều được
 

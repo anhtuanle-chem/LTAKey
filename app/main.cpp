@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "ai_check.h"
 #include "apps_window.h"
 #include "composer.h"
 #include "convert_window.h"
@@ -17,6 +18,7 @@
 #include "hotkey.h"
 #include "ime_control.h"
 #include "inline_text.h"
+#include "live_check.h"
 #include "macro_window.h"
 #include "output.h"
 #include "settings.h"
@@ -24,6 +26,7 @@
 #include "spell_window.h"
 #include "spelling.h"
 #include "tray.h"
+#include "tray_menu.h"
 #include "theme.h"
 #include "ui.h"
 #include "update_check.h"
@@ -35,9 +38,10 @@ constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_SHOW_SETTINGS = WM_APP + 2;
 constexpr UINT WM_SPELL_HINT = WM_APP + 3;
 constexpr UINT WM_UPDATE_REPLY = WM_APP + 4;
+constexpr UINT WM_LIVE_REPLY = WM_APP + 5;
 constexpr int kHotkeyToggle = 1, kHotkeyMechanism = 2, kHotkeyFn = 20;   // kHotkeyFn + i: phím F(i+1)
-constexpr UINT_PTR kGameTimer = 1, kUpdateTimer = 3;
-enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps, kMenuUpdateIme, kMenuGuide, kMenuNewVersion,
+constexpr UINT_PTR kGameTimer = 1, kUpdateTimer = 3, kLiveTimer = 4, kOfferTimer = 5;
+enum Menu : UINT { kMenuToggle = 1, kMenuExit, kMenuSettings, kMenuAppOff, kMenuAppOn, kMenuMacros, kMenuConverter, kMenuIme, kMenuSpelling, kMenuApps, kMenuUpdateIme, kMenuGuide, kMenuNewVersion, kMenuReleases, kMenuConvertClipboard, kMenuFixWord, kMenuAiSettings,
                    kMenuCharset = 100, kMenuMethod = 200, kMenuTone = 300 };
 
 HWND g_window;
@@ -52,7 +56,13 @@ HWND g_foreground;              // cửa sổ đã xử lý gần nhất
 HWND g_appWindow;               // như trên, trừ thanh tác vụ và cửa sổ của LTAKey
 bool g_vietnamese = true;       // chế độ chung, cho ứng dụng không có quy tắc riêng
 vk::Speller g_speller;
-std::wstring g_hint;            // lời nhắc chính tả đang chờ hiện
+vk::Hint g_offer;               // chỗ sai đang được gợi ý, rỗng nếu không có
+bool g_offerFromAi = false, g_acceptOnRelease = false;
+vk::LiveCheck g_live;           // AI soát khi đang gõ
+std::shared_ptr<AiJob> g_liveJob;
+int g_liveProvider = 0;
+ULONGLONG g_liveNext = 0;       // chưa gửi trước lúc này
+std::wstring g_liveRefused;     // key và model đã bị từ chối: thôi gửi tới khi người dùng đổi
 bool g_gameRunning = false;
 bool g_useHook = true;          // false: IME lo việc gõ, hook chỉ theo dõi phím tắt
 ChordTracker g_chord;           // phím chuyển chỉ gồm phím bổ trợ, kiểu Ctrl+Shift
@@ -62,7 +72,7 @@ AppRule g_rule;                 // quy tắc đang áp dụng
 HWINEVENTHOOK g_titleWatch;
 DWORD g_titleProcess = 0;
 UINT g_taskbarCreated;
-std::uint32_t g_newVersion = 0;   // bản mới đã thấy trên GitHub, 0: chưa thấy
+std::uint32_t g_toldVersion = 0;   // bản mới đã báo cho người dùng
 
 void foregroundChanged(HWND window);
 
@@ -80,7 +90,19 @@ vk::InlineText& shadow() {
     return t;
 }
 
-void resetTyping() { shadow().abandon(); }   // xoá cả composer()
+void dropOffer() {
+    if (!g_offer) return;
+    g_offer = {};
+    g_acceptOnRelease = false;
+    KillTimer(g_window, kOfferTimer);
+    hidePopup();
+}
+
+void resetTyping() {
+    shadow().abandon();   // xoá cả composer()
+    dropOffer();
+    g_live.reset();
+}
 
 HKL currentLayout() {
     return GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
@@ -102,14 +124,100 @@ bool layoutBlocked() {
 
 void hintSpelling() {
     std::u16string wrong, right;
-    if (!g_settings.spellHint || !composer().vietnamese || !g_speller.checkTail(composer().recent(), wrong, right)) return;
-    g_hint = std::wstring(wrong.begin(), wrong.end()) + L"  \u2192  " + std::wstring(right.begin(), right.end());
+    const std::u16string& recent = composer().recent();
+    if (!g_settings.spellHint || !composer().vietnamese || !g_speller.checkTail(recent, wrong, right)) return;
+    const size_t pos = recent.rfind(wrong);
+    if (pos == std::u16string::npos) return;
+    g_offer = {pos, wrong, right};
+    g_offerFromAi = false;
     PostMessageW(g_window, WM_SPELL_HINT, 0, 0);
+}
+
+// ---- AI soát khi đang gõ ----
+
+// Mỗi phím gõ ra chữ thì đếm lại từ đầu, nên chỉ gửi khi đã ngừng tay
+void typed() {
+    if (g_settings.aiLive && composer().vietnamese) SetTimer(g_window, kLiveTimer, 1200, nullptr);
+}
+
+void showOffer() {
+    if (!g_offer) return;
+    const std::wstring wrong(g_offer.wrong.begin(), g_offer.wrong.end()), right(g_offer.right.begin(), g_offer.right.end());
+    // Ở cơ chế IME, chữ do DLL trong ứng dụng gõ nên LTAKey chỉ nhắc, không sửa thay được
+    const std::wstring how = g_useHook ? T(L"     Ctrl+Cách để sửa", L"     Ctrl+Space to fix") : L"";
+    showTextPopup(g_instance, (g_offerFromAi ? L"AI:  " : L"") + wrong + L"  \u2192  " + right + how, RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition,
+                  g_useHook ? g_window : nullptr, g_useHook ? kMenuFixWord : 0);
+    SetTimer(g_window, kOfferTimer, g_useHook ? 9000 : 2500, nullptr);
+}
+
+void nextOffer() {
+    if (g_offer) return;
+    g_offer = g_live.next(composer().recent());
+    g_offerFromAi = true;
+    showOffer();
+}
+
+void offerExpired() {   // không nhận gợi ý: đừng nhắc lại lỗi này
+    KillTimer(g_window, kOfferTimer);
+    if (g_offerFromAi) g_live.ignore(g_offer);
+    dropOffer();
+    nextOffer();
+}
+
+void acceptOffer() {
+    const vk::Hint h = g_offer;
+    dropOffer();
+    if (!g_useHook || !vk::hintFits(composer().recent(), h)) return;
+    const vk::Edit e = composer().fix(h.pos, h.wrong.size(), h.right);
+    if (!e.passThrough) sendEdit(g_window, e, g_send);
+    nextOffer();
+}
+
+std::wstring liveAccount(const AiConfig& c) { return std::to_wstring(c.provider) + L" " + c.model + L" " + c.key; }
+
+void liveTimer() {
+    KillTimer(g_window, kLiveTimer);
+    if (!g_settings.aiLive || !composer().vietnamese || g_gameRunning) return;
+    const ULONGLONG now = GetTickCount64();
+    if (g_liveJob || now < g_liveNext) {
+        SetTimer(g_window, kLiveTimer, g_liveJob ? 700 : static_cast<UINT>(g_liveNext - now) + 50, nullptr);
+        return;
+    }
+    const std::u16string text = g_live.passage(composer().recent());
+    if (text.empty()) return;
+    const AiConfig c = loadAiConfig();
+    if (c.key.empty() || liveAccount(c) == g_liveRefused) return;
+    g_liveProvider = c.provider;
+    g_liveNext = now + 4000;
+    g_liveJob = startAiSpelling(g_window, WM_LIVE_REPLY, c, text, g_settings.modernTone != 0, true);
+}
+
+void liveReply() {
+    if (!g_liveJob || !g_liveJob->done) return;
+    const std::shared_ptr<AiJob> job = std::move(g_liveJob);
+    g_liveJob = nullptr;
+    if (job->skipped) return;
+    using S = vk::AiStatus;
+    switch (job->reply.status) {
+        case S::Ok:
+            g_live.answered(composer().recent(), job->reply.fixes);
+            return nextOffer();
+        case S::NoConnection: case S::TooMany: case S::Busy:
+            g_liveNext = GetTickCount64() + 60000;
+            return;
+        case S::BadKey: case S::NoMoney: case S::NotAllowed: case S::NoModel: case S::Other:
+            g_liveRefused = liveAccount(loadAiConfig());
+            showTextPopup(g_instance, T(L"AI không soát được khi gõ. Bấm vào đây để xem lại key.", L"AI checking stopped. Click here to review the key."),
+                          RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition, g_window, kMenuAiSettings);
+            return;
+        default:
+            return;
+    }
 }
 
 // Cơ chế IME: chỉ theo dõi, không chặn hay gửi phím nào. Thứ tự các bước giống process() trong DLL.
 void followKey(const KBDLLHOOKSTRUCT& k) {
-    if (!g_settings.spellHint || !composer().vietnamese || g_gameRunning ||
+    if ((!g_settings.spellHint && !g_settings.aiLive) || !composer().vietnamese || g_gameRunning ||
         down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) return resetTyping();
     if (g_settings.restoreKey && k.vkCode == hotkeyKey(g_settings.restoreKey)) shadow().restore();
     else if (k.vkCode == VK_BACK) shadow().backspace();
@@ -117,6 +225,7 @@ void followKey(const KBDLLHOOKSTRUCT& k) {
     else if (char16_t ch = toChar(k)) {
         shadow().key(ch);
         if (ch == u' ') hintSpelling();
+        typed();
     } else {
         resetTyping();
     }
@@ -134,6 +243,14 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
     if (!g_useHook) {
         followKey(k);
         return false;
+    }
+    if (g_offer) {   // Ctrl+dấu cách nhận gợi ý. Sửa khi đã nhả Ctrl, vì Ctrl+Backspace xoá cả từ
+        const bool ctrl = k.vkCode == VK_LCONTROL || k.vkCode == VK_RCONTROL || k.vkCode == VK_CONTROL;
+        if (ctrl) return false;
+        if (k.vkCode == VK_SPACE && down(VK_CONTROL) && !down(VK_SHIFT) && !down(VK_MENU) && !down(VK_LWIN) && !down(VK_RWIN)) {
+            g_acceptOnRelease = true;
+            return true;
+        }
     }
     if (g_gameRunning || layoutBlocked() ||
         down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN)) {
@@ -166,6 +283,7 @@ bool handleKey(const KBDLLHOOKSTRUCT& k) {
     }
     vk::Edit e = composer().key(ch);
     if (ch == u' ') hintSpelling();
+    typed();
     if (e.passThrough) return false;
     sendEdit(g_window, e, g_send);
     return true;
@@ -193,6 +311,10 @@ LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam) {
         bool press = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
         if (k.dwExtraInfo != kSelfTag) {
             trackChord(k.vkCode, press);
+            if (!press && g_acceptOnRelease && modifierOf(k.vkCode) == MOD_CONTROL) {
+                g_acceptOnRelease = false;
+                PostMessageW(g_window, WM_COMMAND, kMenuFixWord, 0);
+            }
             if (press && handleKey(k)) return 1;
         }
     }
@@ -201,7 +323,8 @@ LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam) {
 
 LRESULT CALLBACK mouseProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION &&
-        (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN)) {
+        (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN) &&
+        !popupAt(reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam)->pt)) {   // bấm vào ô gợi ý thì vẫn đang ở chỗ gõ cũ
         resetTyping();
         g_chord.cancel();
     }
@@ -647,8 +770,8 @@ void pauseKeys(bool pause) {
 std::wstring applyMechanism() {
     std::wstring error;
     if (g_settings.mechanism && !imeInstalled())
-        error = T(L"Chưa cài IME. Hãy bấm \"Cài...\" trong mục Hệ thống trước.",
-                  L"The IME is not installed. Click \"Install...\" on the System tab first.");
+        error = T(L"Chưa cài IME. Hãy bấm \"Cài IME\" ngay dưới mục Cơ chế trước.",
+                  L"The IME is not installed. Click \"Install IME\" right below Mechanism first.");
     else if (!activateIme(g_settings.mechanism != 0) && g_settings.mechanism)
         error = T(L"Windows không cho chọn IME LTAKey. LTAKey tạm dùng hook bàn phím.",
                   L"Windows did not allow selecting the LTAKey IME. Using the keyboard hook.");
@@ -732,17 +855,43 @@ void updateGameTimer() {
     else KillTimer(g_window, kGameTimer);
 }
 
-// Lần đầu sau một phút, để máy vừa bật kịp có mạng; sau đó 6 giờ một lần
-void updateVersionTimer(UINT delay = 60 * 1000) {
-    if (g_settings.autoUpdateCheck) SetTimer(g_window, kUpdateTimer, delay, nullptr);
+// Khi mở, rồi 6 giờ một lần
+void updateVersionTimer(UINT delay = 6 * 60 * 60 * 1000) {
+    if (g_settings.autoUpdate) SetTimer(g_window, kUpdateTimer, delay, nullptr);
     else KillTimer(g_window, kUpdateTimer);
 }
 
-void versionReply(UpdateStatus status, std::uint32_t version) {
-    if (status != UpdateStatus::Found || version <= parseVersion(LTAKEY_VERSION) || version == g_newVersion) return;
-    g_newVersion = version;
-    showTextPopup(g_instance, T(L"Có LTAKey ", L"LTAKey ") + versionText(version) + T(L". Bấm vào đây để mở trang tải về.", L" is available. Click here to open the download page."),
-                  RGB(0x20, 0x70, 0x40), g_settings.popupPosition, g_window, kMenuNewVersion);
+void askVersion() {
+    checkForUpdate(g_window, WM_UPDATE_REPLY);
+    refreshSettingsUpdate();
+}
+
+void updateNow() {
+    if (!canInstallUpdate()) return openReleasesPage();
+    installUpdate(g_window, WM_UPDATE_REPLY);
+    refreshSettingsUpdate();
+}
+
+void updateReply(LPARAM reply) {
+    takeUpdateReply(reply);
+    refreshSettingsUpdate();
+    const UpdateState& u = updateState();
+    if (u.kind == UpdateState::Installing) {   // trình cài đặt đang chờ LTAKey thoát, xong sẽ mở lại
+        DestroyWindow(g_window);
+        return;
+    }
+    if (settingsWindowOpen()) {   // đã hiện ở đó
+        g_toldVersion = u.version;
+        return;
+    }
+    const bool failed = u.kind == UpdateState::DownloadFailed || u.kind == UpdateState::Rejected;
+    if (failed)
+        showTextPopup(g_instance, T(L"Chưa cập nhật được. Bấm vào đây để tải thủ công.", L"The update failed. Click here to download it yourself."),
+                      RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition, g_window, kMenuReleases);
+    else if (u.kind == UpdateState::Available && u.version != g_toldVersion)
+        showTextPopup(g_instance, T(L"Có LTAKey ", L"LTAKey ") + versionText(u.version) + T(L". Bấm vào đây để cập nhật.", L" is available. Click here to update."),
+                      RGB(0x20, 0x70, 0x40), g_settings.popupPosition, g_window, kMenuNewVersion);
+    g_toldVersion = u.version;
 }
 
 std::wstring saveSettingsForm(const Settings& s, bool autostart) {
@@ -787,63 +936,94 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
 
 void openSettings() {
     showSettingsWindow(g_instance, g_settings, autostartEnabled(),
-                       {saveSettingsForm, editMacros, editApps, editKeyMap, openConverter, checkSpelling,
-                        [] { PostMessageW(g_window, WM_COMMAND, kMenuExit, 0); }, imeInstalled, imeOutdated, setupIme, pauseKeys});
+                       {saveSettingsForm, editMacros, editApps, editKeyMap, openConverter, convertClipboard, checkSpelling,
+                        [] { PostMessageW(g_window, WM_COMMAND, kMenuExit, 0); }, imeInstalled, imeOutdated, setupIme,
+                        askVersion, updateNow, pauseKeys});
 }
 
-HMENU radioMenu(UINT base, const wchar_t* const* names, int count, int current) {
-    HMENU menu = CreatePopupMenu();
-    for (int i = 0; i < count; ++i) AppendMenuW(menu, MF_STRING, base + i, names[i]);
-    CheckMenuRadioItem(menu, base, base + count - 1, base + current, MF_BYCOMMAND);
-    return menu;
+MenuRow choices(const wchar_t* text, wchar_t icon, UINT base, const wchar_t* const* names, int count, int current) {
+    MenuRow row{0, text, names[current], icon};
+    row.grayed = settingsWindowOpen();   // cửa sổ đó sẽ ghi đè lúc lưu
+    for (int i = 0; i < count; ++i) {
+        MenuRow r{base + i, names[i]};
+        r.checked = i == current;
+        row.rows.push_back(r);
+    }
+    return row;
 }
+
+// Chế độ V/E riêng cho ứng dụng đang dùng
+MenuRow appChoices() {
+    const wchar_t* modes[] = {T(L"Theo chế độ chung", L"Same as everywhere"), T(L"Luôn bật tiếng Việt", L"Vietnamese always on"), T(L"Luôn tắt tiếng Việt", L"Vietnamese always off")};
+    const AppMode mode = g_rules.find(g_app).mode;
+    const int current = mode == AppMode::On ? 1 : mode == AppMode::Off ? 2 : 0;
+    std::wstring name = g_app;
+    if (name.size() > 28) name = name.substr(0, 27) + L"\u2026";
+    MenuRow row{0, T(L"Trong ", L"In ") + name, L"", 0xE71D};
+    if (current) row.value = current == 1 ? T(L"luôn bật", L"always on") : T(L"luôn tắt", L"always off");
+    const bool locked = textEditorOpen() || appsWindowOpen() || !(g_settings.specialCases || g_settings.rememberPerApp);
+    const UINT ids[] = {current ? static_cast<UINT>(current == 1 ? kMenuAppOn : kMenuAppOff) : 0, kMenuAppOn, kMenuAppOff};
+    for (int i = 0; i < 3; ++i) {
+        MenuRow r{i == current ? 0 : ids[i], modes[i]};
+        r.checked = i == current;
+        r.grayed = locked;
+        row.rows.push_back(r);
+    }
+    row.rows.push_back({});
+    row.rows.push_back({kMenuApps, T(L"Danh sách ứng dụng...", L"App list..."), L"", 0xE8FD});
+    return row;
+}
+
+std::wstring functionKeyName(int i) {   // rỗng khi phím chức năng đó đang tắt
+    if (!g_settings.fnModifiers || !(g_settings.fnKeys >> i & 1)) return {};
+    const int m = g_settings.fnModifiers;
+    return hotkeyName(packHotkey((m & 1 ? MOD_CONTROL : 0) | (m & 2 ? MOD_SHIFT : 0) | (m & 4 ? MOD_ALT : 0) | (m & 8 ? MOD_WIN : 0), VK_F1 + i));
+}
+
+std::vector<MenuRow> trayRows() {
+    std::vector<MenuRow> rows;
+    auto add = [&](UINT id, std::wstring text, wchar_t icon = 0, std::wstring value = {}) -> MenuRow& {
+        rows.push_back({id, std::move(text), std::move(value), icon});
+        return rows.back();
+    };
+    auto line = [&] { rows.push_back({}); };
+
+    const UpdateState& u = updateState();
+    if (u.version) {
+        MenuRow& r = add(kMenuNewVersion, T(L"Cập nhật LTAKey ", L"Update to LTAKey ") + versionText(u.version), 0xE896);
+        r.accent = r.strong = true;
+        r.grayed = u.kind == UpdateState::Downloading;
+        line();
+    }
+    add(kMenuToggle, T(L"Gõ tiếng Việt", L"Vietnamese typing"), 0, g_settings.hotkey ? hotkeyName(g_settings.hotkey) : L"").checked = composer().vietnamese;
+    if (!g_app.empty()) rows.push_back(appChoices());
+    line();
+    rows.push_back(choices(T(L"Kiểu gõ", L"Input method"), 0xE765, kMenuMethod, kMethods, kMethodCount, g_settings.method));
+    rows.push_back(choices(T(L"Bảng mã", L"Charset"), 0xE8D2, kMenuCharset, kCharsets, kCharsetCount, g_settings.charset));
+    const wchar_t* tones[] = {T(L"Kiểu cũ: hòa, thủy", L"Old: hòa, thủy"), T(L"Kiểu mới: hoà, thuỷ", L"New: hoà, thuỷ")};
+    rows.push_back(choices(T(L"Đặt dấu", L"Tone placement"), 0xE8C1, kMenuTone, tones, 2, g_settings.modernTone));
+    if (imeInstalled()) {
+        MenuRow& r = add(kMenuIme, T(L"Dùng IME của Windows", L"Use the Windows IME"), 0xE775, g_settings.mechanismKey ? hotkeyName(g_settings.mechanismKey) : L"");
+        r.checked = g_settings.mechanism != 0;
+        r.grayed = settingsWindowOpen();
+    }
+    if (imeOutdated()) add(kMenuUpdateIme, T(L"Cập nhật IME...", L"Update the IME..."), 0xE777).accent = true;
+    line();
+    add(kMenuSpelling, T(L"Kiểm tra chính tả, AI...", L"Spelling and AI..."), 0xE82D);
+    add(kMenuConvertClipboard, T(L"Chuyển mã clipboard", L"Convert the clipboard"), 0xE77F, functionKeyName(6));
+    add(kMenuConverter, T(L"Chuyển mã văn bản...", L"Converter..."), 0xE8AB, functionKeyName(5));
+    add(kMenuMacros, T(L"Bảng gõ tắt...", L"Macro table..."), 0xE8A4, functionKeyName(7));
+    line();
+    add(kMenuSettings, T(L"Cài đặt...", L"Settings..."), 0xE713, functionKeyName(4)).strong = true;
+    add(kMenuGuide, T(L"Hướng dẫn", L"Guide"), 0xE897);
+    add(kMenuExit, T(L"Thoát", L"Quit"), 0xE7E8);
+    return rows;
+}
+
+void menuCommand(UINT id);
 
 void showMenu() {
-    HMENU menu = CreatePopupMenu();
-    std::wstring label = T(L"Gõ tiếng Việt", L"Vietnamese typing");
-    if (g_settings.hotkey) label += L"\t" + hotkeyName(g_settings.hotkey);
-    AppendMenuW(menu, MF_STRING | (composer().vietnamese ? MF_CHECKED : 0), kMenuToggle, label.c_str());
-    if (!g_app.empty()) {
-        // Khoá khi đang sửa danh sách, vì cửa sổ đó sẽ ghi đè lúc lưu
-        AppMode m = g_rules.find(g_app).mode;
-        UINT flags = MF_STRING | (textEditorOpen() || appsWindowOpen() || !(g_settings.specialCases || g_settings.rememberPerApp) ? MF_GRAYED : 0);
-        std::wstring name;
-        for (wchar_t ch : g_app) name += ch == L'&' ? std::wstring(L"&&") : std::wstring(1, ch);
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, flags | (m == AppMode::Off ? MF_CHECKED : 0), kMenuAppOff,
-                    (T(L"Luôn tắt tiếng Việt trong ", L"Always off in ") + name).c_str());
-        AppendMenuW(menu, flags | (m == AppMode::On ? MF_CHECKED : 0), kMenuAppOn,
-                    (T(L"Luôn bật tiếng Việt trong ", L"Always on in ") + name).c_str());
-    }
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    UINT popup = MF_POPUP | (settingsWindowOpen() ? MF_GRAYED : 0);
-    AppendMenuW(menu, popup, reinterpret_cast<UINT_PTR>(radioMenu(kMenuCharset, kCharsets, kCharsetCount, g_settings.charset)),
-                T(L"Bảng mã", L"Charset"));
-    AppendMenuW(menu, popup, reinterpret_cast<UINT_PTR>(radioMenu(kMenuMethod, kMethods, kMethodCount, g_settings.method)),
-                T(L"Kiểu gõ", L"Input method"));
-    const wchar_t* tones[] = {T(L"Kiểu cũ (hòa, thủy)", L"Old style (hòa, thủy)"), T(L"Kiểu mới (hoà, thuỷ)", L"New style (hoà, thuỷ)")};
-    AppendMenuW(menu, popup, reinterpret_cast<UINT_PTR>(radioMenu(kMenuTone, tones, 2, g_settings.modernTone)),
-                T(L"Kiểu đặt dấu", L"Tone placement"));
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    if (imeInstalled())
-        AppendMenuW(menu, MF_STRING | (g_settings.mechanism ? MF_CHECKED : 0) | (settingsWindowOpen() ? MF_GRAYED : 0),
-                    kMenuIme, T(L"Dùng cơ chế IME", L"Use the Windows IME"));
-    if (imeOutdated()) AppendMenuW(menu, MF_STRING, kMenuUpdateIme, T(L"Cập nhật IME...", L"Update the IME..."));
-    AppendMenuW(menu, MF_STRING, kMenuMacros, T(L"Bảng gõ tắt...", L"Macro table..."));
-    AppendMenuW(menu, MF_STRING, kMenuApps, T(L"Theo ứng dụng...", L"Per-app settings..."));
-    AppendMenuW(menu, MF_STRING, kMenuSpelling, T(L"Kiểm tra chính tả...", L"Spelling check..."));
-    AppendMenuW(menu, MF_STRING, kMenuConverter, T(L"Chuyển mã...", L"Converter..."));
-    AppendMenuW(menu, MF_STRING, kMenuGuide, T(L"Hướng dẫn...", L"Guide..."));
-    AppendMenuW(menu, MF_STRING, kMenuSettings, T(L"Cài đặt...", L"Settings..."));
-    if (g_newVersion)
-        AppendMenuW(menu, MF_STRING, kMenuNewVersion, (T(L"Tải LTAKey ", L"Get LTAKey ") + versionText(g_newVersion) + L"...").c_str());
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuExit, T(L"Thoát", L"Quit"));
-    POINT p;
-    GetCursorPos(&p);
-    SetForegroundWindow(g_window);
-    TrackPopupMenu(menu, TPM_RIGHTBUTTON, p.x, p.y, 0, g_window, nullptr);
-    DestroyMenu(menu);
+    if (const UINT id = showTrayMenu(g_window, trayRows())) menuCommand(id);
 }
 
 void menuCommand(UINT id) {
@@ -863,10 +1043,14 @@ void menuCommand(UINT id) {
         case kMenuUpdateIme: return updateIme();
         case kMenuApps: return editApps();
         case kMenuSpelling: return checkSpelling();
+        case kMenuFixWord: return acceptOffer();
+        case kMenuAiSettings: return showAiSettings();
         case kMenuMacros: return editMacros();
         case kMenuConverter: return openConverter();
         case kMenuGuide: return showGuide(Guide::Start);
-        case kMenuNewVersion: return openReleasesPage();
+        case kMenuConvertClipboard: return convertClipboard();
+        case kMenuNewVersion: return updateNow();
+        case kMenuReleases: return openReleasesPage();
         case kMenuExit: DestroyWindow(g_window); return;
     }
 }
@@ -888,9 +1072,11 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_TIMER:
             if (wParam == kClipboardTimer) restoreClipboard(hwnd);
+            if (wParam == kLiveTimer) liveTimer();
+            if (wParam == kOfferTimer) offerExpired();
             if (wParam == kUpdateTimer) {
-                updateVersionTimer(6 * 60 * 60 * 1000);
-                startUpdateCheck(hwnd, WM_UPDATE_REPLY);
+                updateVersionTimer();
+                askVersion();
             }
             if (wParam == kGameTimer) {
                 QUERY_USER_NOTIFICATION_STATE state;
@@ -902,10 +1088,13 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (lParam && !wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet")) reloadTheme();
             break;
         case WM_UPDATE_REPLY:
-            versionReply(static_cast<UpdateStatus>(wParam), static_cast<std::uint32_t>(lParam));
+            updateReply(lParam);
             return 0;
         case WM_SPELL_HINT:
-            showTextPopup(g_instance, g_hint, RGB(0xB0, 0x5A, 0x00), g_settings.popupPosition);
+            showOffer();
+            return 0;
+        case WM_LIVE_REPLY:
+            liveReply();
             return 0;
         case WM_SHOW_SETTINGS:
             openSettings();
@@ -1054,7 +1243,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     registerKey(kHotkeyMechanism, g_settings.mechanismKey);
     registerFnKeys(g_settings);
     updateGameTimer();
-    updateVersionTimer();
+    updateVersionTimer(byWindows ? 60 * 1000 : 1500);   // máy vừa bật có thể chưa có mạng
     if (g_settings.showSettingsOnStart && !byWindows) openSettings();
 
     MSG msg;

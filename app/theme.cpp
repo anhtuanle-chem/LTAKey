@@ -1,3 +1,4 @@
+#define GDIPVER 0x0110   // khử răng cưa 8x8
 #include "theme.h"
 
 #include <algorithm>   // gdiplus.h cần min và max
@@ -66,6 +67,22 @@ void startGdiplus() {
         return t;
     }();
     (void)token;
+}
+
+void smooth(Gdiplus::Graphics& g) {
+    if (g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias8x8) != Gdiplus::Ok) g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+}
+
+// Viền dày width nằm trọn trong r
+void roundPath(Gdiplus::GraphicsPath& path, const RECT& r, float radius, float width) {
+    const float half = width / 2, x = r.left + half, y = r.top + half;
+    const float w = r.right - r.left - width, h = r.bottom - r.top - width, d = max(0.1f, min(radius * 2, min(w, h)));
+    path.AddArc(x, y, d, d, 180, 90);
+    path.AddArc(x + w - d, y, d, d, 270, 90);
+    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+    path.AddArc(x, y + h - d, d, d, 90, 90);
+    path.CloseFigure();
 }
 
 }  // namespace
@@ -152,20 +169,39 @@ Canvas::~Canvas() {
 void Canvas::round(const RECT& r, float radius, COLORREF fill, COLORREF border, float width) {
     startGdiplus();
     Gdiplus::Graphics g(dc_);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-    const float half = width / 2, x = r.left + half, y = r.top + half;
-    const float w = r.right - r.left - width, h = r.bottom - r.top - width, d = min(radius * 2, min(w, h));
+    smooth(g);
     Gdiplus::GraphicsPath path;
-    path.AddArc(x, y, d, d, 180, 90);
-    path.AddArc(x + w - d, y, d, d, 270, 90);
-    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-    path.AddArc(x, y + h - d, d, d, 90, 90);
-    path.CloseFigure();
+    roundPath(path, r, radius, width);
     Gdiplus::SolidBrush brush(solid(fill));
     g.FillPath(&brush, &path);
     Gdiplus::Pen pen(solid(border), width);
     g.DrawPath(&pen, &path);
+}
+
+void Canvas::frame(const RECT& r, float radius, COLORREF color, float width) {
+    startGdiplus();
+    Gdiplus::Graphics g(dc_);
+    smooth(g);
+    Gdiplus::GraphicsPath path;
+    roundPath(path, r, radius, width);
+    Gdiplus::Pen pen(solid(color), width);
+    g.DrawPath(&pen, &path);
+}
+
+void Canvas::icon(wchar_t glyph, const RECT& r, int size, COLORREF color) {
+    using namespace Gdiplus;
+    startGdiplus();
+    // Windows 10 không có bộ biểu tượng mới nhưng mã các hình dùng ở đây giống nhau
+    static const FontFamily fluent(L"Segoe Fluent Icons"), old(L"Segoe MDL2 Assets");
+    const FontFamily& family = fluent.IsAvailable() ? fluent : old;
+    Graphics g(dc_);
+    smooth(g);
+    // Ô vuông size x size bắt đầu đúng điểm ảnh thì các nét thẳng mới sắc
+    const PointF at(static_cast<float>((r.left + r.right - size) / 2), static_cast<float>((r.top + r.bottom - size) / 2));
+    GraphicsPath path;
+    path.AddString(&glyph, 1, &family, FontStyleRegular, static_cast<float>(size), at, StringFormat::GenericTypographic());
+    SolidBrush brush(solid(color));
+    g.FillPath(&brush, &path);
 }
 
 void Canvas::text(const wchar_t* s, RECT r, HFONT font, COLORREF color, UINT format) {
@@ -193,8 +229,7 @@ HICON makeLetterIcon(wchar_t letter, COLORREF color, COLORREF outline, int size)
         Matrix fit(sx, 0, 0, sy, size / 2.0f - (box.X + box.Width / 2) * sx, size / 2.0f - (box.Y + box.Height / 2) * sy);
         path.Transform(&fit);
         Graphics g(&image);
-        g.SetSmoothingMode(SmoothingModeAntiAlias);
-        g.SetPixelOffsetMode(PixelOffsetModeHalf);
+        smooth(g);
         if (outline != CLR_INVALID) {
             Pen pen(solid(outline), border * 2);
             pen.SetLineJoin(LineJoinRound);
@@ -206,4 +241,51 @@ HICON makeLetterIcon(wchar_t letter, COLORREF color, COLORREF outline, int size)
     HICON icon = nullptr;
     image.GetHICON(&icon);
     return icon;
+}
+
+UINT taskbarDpi() {
+    const HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    const UINT dpi = bar ? GetDpiForWindow(bar) : 0;
+    return dpi ? dpi : GetDpiForSystem();
+}
+
+int bubbleTextWidth(const std::wstring& text, int fontSize) {
+    using namespace Gdiplus;
+    startGdiplus();
+    const FontFamily family(L"Segoe UI");
+    const Font font(&family, static_cast<float>(fontSize), FontStyleBold, UnitPixel);
+    const HDC screen = GetDC(nullptr);
+    RectF box;
+    {
+        Graphics g(screen);
+        g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+        g.MeasureString(text.c_str(), static_cast<int>(text.size()), &font, PointF(0, 0), StringFormat::GenericTypographic(), &box);
+    }
+    ReleaseDC(nullptr, screen);
+    return static_cast<int>(box.Width) + 1;
+}
+
+HBITMAP makeBubble(const std::wstring& text, int fontSize, int width, int height, float radius, COLORREF fill, COLORREF ink) {
+    using namespace Gdiplus;
+    startGdiplus();
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits = nullptr;
+    const HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap) return nullptr;
+    Bitmap image(width, height, width * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
+    Graphics g(&image);
+    smooth(g);
+    GraphicsPath path;
+    roundPath(path, {0, 0, width, height}, radius, 0);
+    const SolidBrush back(solid(fill)), front(solid(ink));
+    g.FillPath(&back, &path);
+    const FontFamily family(L"Segoe UI");
+    const Font font(&family, static_cast<float>(fontSize), FontStyleBold, UnitPixel);
+    StringFormat middle(StringFormat::GenericTypographic());
+    middle.SetAlignment(StringAlignmentCenter);
+    middle.SetLineAlignment(StringAlignmentCenter);
+    g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+    g.DrawString(text.c_str(), static_cast<int>(text.size()), &font, RectF(0, 0, static_cast<float>(width), static_cast<float>(height)), &middle, &front);
+    return bitmap;
 }
