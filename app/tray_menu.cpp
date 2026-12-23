@@ -99,7 +99,32 @@ LRESULT findByLetter(HMENU menu, wchar_t letter) {
     return MAKELRESULT(0, MNC_IGNORE);
 }
 
+// Có lúc hiệu ứng mờ dần của Windows hỏng, menu của mọi ứng dụng mở ra trắng trơn, rê chuột tới dòng nào mới có dòng đó.
+// TPM_NOANIMATION tránh được cho menu chính. Menu con không có cờ đó, nên đợi hiệu ứng (0,2 giây) xong thì vẽ lại,
+// rồi vẽ thêm một lần nữa phòng khi máy bận, hiệu ứng xong trễ.
+constexpr UINT_PTR kRepaintTimer = 0x4D52;
+constexpr UINT kFadeTime = 250;
+int g_repaints = 0;
+
+void repaint() {
+    EnumThreadWindows(GetCurrentThreadId(), [](HWND h, LPARAM) -> BOOL {
+        wchar_t name[16] = L"";
+        GetClassNameW(h, name, 16);
+        if (!wcscmp(name, L"#32768") && IsWindowVisible(h)) RedrawWindow(h, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_UPDATENOW);
+        return TRUE;
+    }, 0);
+}
+
 LRESULT CALLBACK ownerProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_INITMENUPOPUP) {
+        g_repaints = 2;
+        SetTimer(h, kRepaintTimer, kFadeTime, nullptr);
+    }
+    if (msg == WM_TIMER && w == kRepaintTimer) {
+        if (--g_repaints <= 0) KillTimer(h, kRepaintTimer);
+        repaint();
+        return 0;
+    }
     if (msg == WM_MEASUREITEM && reinterpret_cast<MEASUREITEMSTRUCT*>(l)->CtlType == ODT_MENU) {
         measure(*reinterpret_cast<MEASUREITEMSTRUCT*>(l));
         return TRUE;
@@ -158,8 +183,9 @@ UINT showTrayMenu(HWND owner, const std::vector<MenuRow>& rows) {
     POINT p;
     GetCursorPos(&p);
     SetForegroundWindow(owner);   // không có thì menu không tự đóng khi bấm ra ngoài
-    const UINT chosen = static_cast<UINT>(TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, p.x, p.y, 0, owner, nullptr));
+    const UINT chosen = static_cast<UINT>(TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NOANIMATION, p.x, p.y, 0, owner, nullptr));
     PostMessageW(owner, WM_NULL, 0, 0);
+    KillTimer(owner, kRepaintTimer);
     RemoveWindowSubclass(owner, ownerProc, 1);
     DestroyMenu(menu);
     g_items.clear();
