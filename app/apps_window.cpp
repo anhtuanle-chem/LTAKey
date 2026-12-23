@@ -37,6 +37,15 @@ private:
             default: return T(L"Cơ chế", L"Mechanism");
         }
     }
+    static const wchar_t* heading(int f) {   // tên ngắn cho vừa cột
+        switch (f) {
+            case 0: return T(fieldName(f), L"V/E");
+            case 2: return T(fieldName(f), L"Method");
+            case 5: return T(fieldName(f), L"Engine");
+            case 6: return T(fieldName(f), L"Suggest");
+            default: return fieldName(f);
+        }
+    }
     static const wchar_t* fieldTip(int f) {
         switch (f) {
             case 0: return T(L"Luôn bật hoặc luôn tắt tiếng Việt khi vào ứng dụng này.", L"Always turn Vietnamese on or off in this app.");
@@ -57,7 +66,7 @@ private:
         if (f == 2) v.insert(v.end(), kMethods, kMethods + kMethodCount);
         if (f == 3) v.insert(v.end(), {off, on});
         if (f == 4) v.insert(v.end(), {T(L"Một lượt", L"One batch"), T(L"Từng phím", L"Key by key"), L"Clipboard"});
-        if (f == 5) v.insert(v.end(), {T(L"Luôn dùng hook", L"Always hook")});
+        if (f == 5) v.insert(v.end(), {L"Hook"});
         if (f == 6) v.insert(v.end(), {off, T(L"Ký tự đệm", L"Filler"), T(L"Bôi đen", L"Select")});
         return v;
     }
@@ -89,12 +98,12 @@ private:
         HWND list = add(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, kList, 16, 52, 672, 210,
                         WS_EX_CLIENTEDGE);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT);
-        const int widths[] = {112, 84, 70, 70, 72, 54, 64, 60, 62};
+        const int widths[] = {106, 72, 70, 86, 70, 54, 66, 54, 72};
         for (int i = 0; i <= kFields + 1; ++i) {
             LVCOLUMNW c{};
             c.mask = LVCF_TEXT | LVCF_WIDTH;
             c.cx = px(widths[i]);
-            c.pszText = const_cast<wchar_t*>(i > 1 ? fieldName(i - 2) : i ? T(L"Tiêu đề", L"Title") : T(L"Ứng dụng", L"App"));
+            c.pszText = const_cast<wchar_t*>(i > 1 ? heading(i - 2) : i ? T(L"Tiêu đề", L"Title") : T(L"Ứng dụng", L"App"));
             ListView_InsertColumn(list, i, &c);
         }
         for (int f = 0; f < kFields; ++f) {

@@ -89,11 +89,12 @@ DWORD WINAPI worker(void* p) {
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     GUITHREADINFO gui{sizeof(gui)};
     const HWND front = GetForegroundWindow();
-    static std::atomic<DWORD> slow[8];   // ứng dụng trả lời chậm: hỏi là nó khựng, nên thôi hỏi, ô nhắc nằm ở góc
+    // Ứng dụng trả lời chậm hai lần: hỏi là nó khựng, nên thôi hỏi, ô nhắc nằm ở góc. Một lần thì chưa tính, có thể nó vừa mở
+    static std::atomic<DWORD> slow[8];
     static std::atomic<unsigned> count{0};
     DWORD pid = 0;
     GetWindowThreadProcessId(front, &pid);
-    const bool leaveAlone = std::any_of(std::begin(slow), std::end(slow), [&](const std::atomic<DWORD>& p) { return p == pid; });
+    const bool leaveAlone = std::count_if(std::begin(slow), std::end(slow), [&](const std::atomic<DWORD>& p) { return p == pid; }) > 1;
     if (front && GetGUIThreadInfo(0, &gui)) {
         CaretJob& job = *r->job;
         job.found = classic(gui, job.rect) && sane(job.rect, front);

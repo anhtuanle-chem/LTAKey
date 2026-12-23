@@ -13,8 +13,8 @@ const wchar_t* const kMethods[] = {
 const int kMethodCount = static_cast<int>(std::size(kMethods));
 
 const wchar_t* const kCharsets[] = {
-    L"Unicode", L"TCVN3 (ABC, font .VnTime)", L"VNI Windows (font VNI-Times)", L"VIQR", L"UTF-8 Literal",
-    L"Unicode tổ hợp", L"Vietnamese locale CP 1258", L"NCR Decimal", L"NCR Hex", L"VISCII", L"VPS",
+    L"Unicode", L"TCVN3 (ABC)", L"VNI Windows", L"VIQR", L"UTF-8 Literal",
+    L"Unicode tổ hợp", L"Vietnamese CP 1258", L"NCR Decimal", L"NCR Hex", L"VISCII", L"VPS",
     L"BK HCM 2", L"BK HCM 1", L"Vietware X", L"Vietware F", L"Unicode C String", L"X UTF-8"};
 const int kCharsetCount = static_cast<int>(std::size(kCharsets));
 

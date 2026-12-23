@@ -2,6 +2,7 @@
 #pragma once
 #include <windows.h>
 
+#include <atomic>
 #include <mutex>
 #include <string>
 
@@ -25,7 +26,8 @@ private:
     HICON nextIcon_ = nullptr;
     std::wstring nextTip_, nextText_;
     HICON icon_ = nullptr;        // giữ shell_
-    bool added_ = false, closed_ = false;
+    std::atomic<bool> added_{false};
+    bool closed_ = false;         // giữ shell_
 };
 
 // position: 0 dưới phải, 1 dưới trái, 2 trên phải, 3 giữa màn hình, 4 cạnh con trỏ chuột

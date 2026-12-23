@@ -569,7 +569,7 @@ private:
         const wchar_t* credits[] = {T(L"Engine gõ: ukengine của UniKey, tác giả Phạm Kim Long", L"Typing engine: ukengine from UniKey, by Pham Kim Long"),
                                     T(L"Từ điển chính tả: danh sách từ của Hồ Ngọc Đức", L"Spelling dictionary: word list by Ho Ngoc Duc"),
                                     T(L"Chữ bạn gõ không bị ghi lại. Văn bản chỉ tới AI khi bạn bấm nút hoặc bật AI soát lỗi khi gõ.",
-                                      L"What you type is never recorded. Text reaches the AI only if you click the button or turn on checking as you type.")};
+                                      L"What you type is never recorded. Text goes to the AI only when you use or turn on AI checking.")};
         for (const wchar_t* c : credits) {
             on(add(L"STATIC", c, SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS, -1, left_ + kPad, y_, kWide - 2 * kPad, 22));
             y_ += 24;

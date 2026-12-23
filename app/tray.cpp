@@ -48,7 +48,7 @@ void Tray::remove() {
 void Tray::update(bool vietnamese, COLORREF letter, COLORREF outline, const std::wstring& tip) {
     const int size = GetSystemMetricsForDpi(SM_CXSMICON, taskbarDpi());
     const std::wstring state = std::to_wstring(vietnamese) + L" " + std::to_wstring(letter) + L" " + std::to_wstring(outline) + L" " + std::to_wstring(size) + L" " + tip;
-    if (state == shown_) return;
+    if (state == shown_ && added_) return;   // chưa đặt được biểu tượng (Windows vừa mở, khay còn bận) thì thử lại
     shown_ = state;
     const HICON icon = makeLetterIcon(vietnamese ? L'V' : L'E', letter, outline, size);
     {
@@ -95,8 +95,9 @@ void CALLBACK Tray::run(PTP_CALLBACK_INSTANCE, void* self) {
         d.uCallbackMessage = t.message_;
         d.hIcon = icon;
         wcsncpy_s(d.szTip, tip.c_str(), _TRUNCATE);
-        // NIM_MODIFY thất bại khi Explorer vừa khởi động lại, khi đó thêm mới
-        if (!t.added_ || !Shell_NotifyIconW(NIM_MODIFY, &d)) t.added_ = Shell_NotifyIconW(NIM_ADD, &d) != FALSE;
+        // NIM_MODIFY thất bại khi chưa có biểu tượng hoặc Explorer vừa khởi động lại, khi đó thêm mới.
+        // Luôn thử nó trước, vì NIM_ADD báo hết giờ mà biểu tượng có khi vẫn đã hiện.
+        t.added_ = Shell_NotifyIconW(NIM_MODIFY, &d) || Shell_NotifyIconW(NIM_ADD, &d);
         if (t.icon_) DestroyIcon(t.icon_);
         t.icon_ = icon;
     }

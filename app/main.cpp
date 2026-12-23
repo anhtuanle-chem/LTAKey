@@ -386,6 +386,7 @@ void takeReply(const LiveCall& call) {
 }
 
 void liveReply() {
+    if (!g_settings.aiLive) g_liveCalls.clear();   // vừa tắt trong cửa sổ cài đặt
     for (size_t i = 0; i < g_liveCalls.size();) {
         if (!g_liveCalls[i].job->done) {
             ++i;
@@ -423,6 +424,7 @@ void aiChanged() {
     g_liveNext = 0;
     g_livePace = 0;
     g_liveFails = 0;
+    g_liveLast = 0;   // mở kết nối tới hãng mới ở chữ kế tiếp
     g_liveSkipped = nullptr;
     refreshSpellWindow();
 }
