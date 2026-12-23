@@ -1,5 +1,7 @@
 #include "ime_control.h"
 
+#include "store_package.h"
+
 #include <msctf.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -152,7 +154,8 @@ bool writeValue(const wchar_t* name, DWORD type, const void* data, DWORD size) {
 }  // namespace
 
 bool imeInstalled() {
-    return installedLanguage() != 0;
+    // Trong gói MSIX, HKCU là bản riêng nên IME không đọc được trạng thái LTAKey ghi ra
+    return !packaged() && installedLanguage() != 0;
 }
 
 bool imeOutdated() {

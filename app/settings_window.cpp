@@ -1,5 +1,7 @@
 #include "settings_window.h"
 
+#include "store_package.h"
+
 #include <commdlg.h>
 #include <shellapi.h>
 
@@ -313,7 +315,7 @@ private:
 
     void buildTyping() {
         begin(kTyping);
-        rows(0, T(L"Cách gõ", L"Typing"), 6);
+        rows(0, T(L"Cách gõ", L"Typing"), packaged() ? 4 : 6);
         tip(on(button(T(L"Sửa", L"Edit"), kEditKeyMap, end_ - 224, y_ + 2, 46, false, 26)),
             T(L"Chọn phím nào ra dấu nào cho kiểu gõ tự định nghĩa.", L"Choose which key makes which mark in the custom input method."));
         described_ = pages_[build_].size();
@@ -328,6 +330,7 @@ private:
         choose(T(L"Đặt dấu", L"Tones"), kTone, {T(L"Cũ: hòa", L"Old: hòa"), T(L"Mới: hoà", L"New: hoà")}, 86);
         about(T(L"Vị trí dấu ở các vần như oa, oe, uy: hòa, thủy hay hoà, thuỷ. Cả hai cách đều đúng, hãy chọn theo thói quen hoặc quy định nơi bạn làm việc.",
                 L"Where the tone goes in oa, oe and uy: hòa, thủy or hoà, thuỷ. Both are correct, so follow your habit or your workplace."));
+        if (!packaged()) {   // bản Store chỉ có Hook
         choose(T(L"Cơ chế", L"Mechanism"), kMechanism, {L"Hook", L"IME"}, 86);
         about(T(L"Hook: dùng ngay, hợp với đa số máy. IME của Windows: Windows đưa phím thẳng cho bộ gõ, hợp khi một ứng dụng gõ bằng Hook bị lỗi. IME phải cài một lần, nút cài ở ngay dưới.",
                 L"Hook works at once and suits most computers. With the Windows IME, Windows passes keys straight to LTAKey, which helps when an app misbehaves with the hook. The IME is installed once, using the button below."));
@@ -337,6 +340,7 @@ private:
         about(T(L"Phần cần có để dùng cơ chế IME. Cài, cập nhật hoặc gỡ đều phải có quyền admin. Dùng cơ chế Hook thì không cần cài.",
                 L"Needed for the IME mechanism. Installing, updating or removing it requires administrator permission. The hook does not need it."));
         y_ += kRow;
+        }
         flag(&Settings::startVietnamese);
         for (int i = 0; i < kCharsetCount; ++i) addItem(kCharset, kCharsets[i]);
         for (int i = 0; i < kMethodCount; ++i) addItem(kMethod, kMethods[i]);
@@ -351,12 +355,14 @@ private:
             T(L"Danh sách từ tắt và nội dung thay thế. Nội dung có thể chèn ngày giờ và đặt sẵn chỗ con trỏ.", L"Your short forms and their full text. Macros can insert the date and place the cursor."));
         for (auto m : {&Settings::macrosEnabled, &Settings::macrosWhenOff, &Settings::macroClipboard}) flag(m);
 
-        rows(1, T(L"Phím tắt", L"Shortcuts"), 3);
+        rows(1, T(L"Phím tắt", L"Shortcuts"), packaged() ? 2 : 3);
         keyRow(T(L"Chuyển V/E", L"Switch V/E"), kHotkey, false);
         about(T(L"Bấm vào ô rồi bấm tổ hợp phím mới. Delete để bỏ, Esc để giữ phím cũ. Dùng ở mọi nơi để bật hoặc tắt tiếng Việt.",
                 L"Click the box, then press the new shortcut. Delete removes it, Esc keeps the old one. It turns Vietnamese on or off anywhere."));
+        if (!packaged()) {
         keyRow(T(L"Chuyển Hook/IME", L"Switch hook/IME"), kMechanismKey, false);
         about(T(L"Đổi nhanh giữa cơ chế Hook và IME. Chỉ có tác dụng khi đã cài IME.", L"Switches between the hook and the IME. Works only when the IME is installed."));
+        }
         keyRow(T(L"Trả về phím gốc", L"Restore typed keys"), kRestoreKey, true);
         about(T(L"Bấm phím này khi đang gõ dở một từ để trả lại đúng các phím đã gõ, ví dụ \"tét\" về \"test\". Nên chọn phím ít dùng như Esc hay Pause.",
                 L"Press it in the middle of a word to get back the keys you typed, for example \"tét\" back to \"test\". Choose a rarely used key such as Esc or Pause."));
@@ -454,11 +460,12 @@ private:
 
     void buildGeneral() {
         begin(kGeneral);
-        rows(0, T(L"Khởi động và thông báo", L"Startup and notifications"), 6);
+        rows(0, T(L"Khởi động và thông báo", L"Startup and notifications"), packaged() ? 5 : 6);
         on(toggle(T(L"Khởi động cùng Windows", L"Start with Windows"), kAutostart, left_ + kPad, y_ + 1, kInner, kRow - 2));
         about(T(L"Tự chạy LTAKey khi bạn đăng nhập, chỉ hiện biểu tượng ở khay.", L"Runs LTAKey when you sign in, showing only the tray icon."));
         y_ += kRow;
-        for (auto m : {&Settings::showSettingsOnStart, &Settings::runAsAdmin, &Settings::notify}) flag(m);
+        for (auto m : {&Settings::showSettingsOnStart, &Settings::runAsAdmin, &Settings::notify})
+            if (m != &Settings::runAsAdmin || !packaged()) flag(m);
         tip(on(combo(kPopupPosition, end_ - 48 - 124, y_ + 2, 120, 26)), T(L"Chỗ hiện ô V/E và lời nhắc chính tả.", L"Where the V/E popup and spelling hints appear."));
         flag(&Settings::popup);
         for (const wchar_t* p : {T(L"Dưới phải", L"Bottom right"), T(L"Dưới trái", L"Bottom left"),
@@ -556,6 +563,10 @@ private:
         act(T(L"Các bản đã phát hành", L"All releases"), T(L"Mở trang", L"Open page"), kReleases);
         about(T(L"Mở trang phát hành của LTAKey trên GitHub.", L"Opens LTAKey's releases page on GitHub."));
 
+        if (packaged()) {
+            rows(1, T(L"Cập nhật", L"Updates"), 1);
+            name(T(L"Microsoft Store tự cập nhật LTAKey.", L"Microsoft Store keeps LTAKey up to date."), kInner);
+        } else {
         rows(1, T(L"Cập nhật", L"Updates"), 4);
         updateLabel_ = on(add(L"STATIC", L"", SS_NOPREFIX, -1, left_ + kPad, y_ + 5, kInner, 2 * kRow - 8));
         y_ += 2 * kRow;
@@ -564,6 +575,7 @@ private:
         tip(kCheckUpdate, T(L"Hỏi GitHub số phiên bản mới nhất. Không gửi thông tin nào về bạn.", L"Asks GitHub for the latest version number. Nothing about you is sent."));
         y_ += kRow;
         flag(&Settings::autoUpdate);
+        }
 
         box(0, T(L"Ghi công và riêng tư", L"Credits and privacy"), kHead + 3 * 24 + 8, true);
         const wchar_t* credits[] = {T(L"Engine gõ: ukengine của UniKey, tác giả Phạm Kim Long", L"Typing engine: ukengine from UniKey, by Pham Kim Long"),
@@ -753,7 +765,7 @@ private:
         showGuide(topics[page_]);
     }
     void openData(const wchar_t* file) {
-        std::wstring path = dataPath(file);
+        std::wstring path = !wcscmp(file, L"LICENSE.txt") ? programPath(file) : dataPath(file);
         // Bản tự build không có LICENSE.txt: mở thư mục
         if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) path = dataPath(L"");
         ShellExecuteW(hwnd_, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -761,6 +773,7 @@ private:
 
     // Hàng ngay dưới Cơ chế: chọn IME thì có nút cài hoặc cập nhật, chọn Hook thì chỉ nhắc khi có việc cần làm
     void showIme() {
+        if (packaged()) return;
         const bool ime = chosen(kMechanism, 2) != 0, installed = actions_.imeInstalled(), outdated = installed && actions_.imeOutdated();
         const bool setup = ime || outdated;
         SetWindowTextW(imeLabel_, outdated ? T(L"IME là bản cũ", L"IME is outdated") : installed ? T(L"IME đã cài", L"IME installed")
@@ -796,7 +809,7 @@ private:
         setChosen(kMechanism, 2, settings_.mechanism);
         setChosen(kTone, 2, settings_.modernTone);
         setChosen(kLanguage, 2, settings_.englishUi);
-        setKey(kMechanismKey, settings_.mechanismKey);
+        if (!packaged()) setKey(kMechanismKey, settings_.mechanismKey);
         select(kZoom, settings_.zoom);
         select(kCharset, settings_.charset);
         select(kMethod, settings_.method);
@@ -823,7 +836,7 @@ private:
         s.mechanism = chosen(kMechanism, 2);
         s.modernTone = chosen(kTone, 2);
         s.englishUi = chosen(kLanguage, 2);
-        s.mechanismKey = keyOf(kMechanismKey);
+        if (!packaged()) s.mechanismKey = keyOf(kMechanismKey);
         s.hotkey = keyOf(kHotkey);
         s.spellKey = keyOf(kSpellKey);
         s.aiKey = keyOf(kAiKeys);

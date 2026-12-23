@@ -59,7 +59,8 @@ constexpr int kZooms[] = {100, 110, 125, 150, 175};   // cỡ cửa sổ, phần
 Settings loadSettings();
 bool saveSettings(const Settings& s);
 
-std::wstring dataPath(const wchar_t* name);      // file cạnh LTAKey.exe
+std::wstring dataPath(const wchar_t* name);      // file cạnh LTAKey.exe, hoặc trong thư mục dữ liệu của gói MSIX
+std::wstring programPath(const wchar_t* name);   // file đi kèm chương trình, luôn cạnh LTAKey.exe
 std::wstring readText(const std::wstring& path); // UTF-8, trả về xuống dòng kiểu \r\n
 bool writeText(const std::wstring& path, const std::wstring& text);
 

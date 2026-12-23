@@ -54,16 +54,17 @@ if(WIN32)
   add_executable(LTAKey WIN32 app/main.cpp app/settings.cpp app/settings_window.cpp
                  app/app_rules.cpp app/theme.cpp app/ui.cpp app/hotkey.cpp app/macro_window.cpp app/output.cpp app/tray.cpp app/tray_menu.cpp app/convert_window.cpp app/ime_control.cpp
                  app/apps_window.cpp app/spell_window.cpp app/update_check.cpp app/http.cpp
-                 app/ai_check.cpp app/guide_window.cpp app/caret.cpp
+                 app/ai_check.cpp app/guide_window.cpp app/caret.cpp app/store_package.cpp
                  app/LTAKey.manifest app/LTAKey.rc)
   set_source_files_properties(app/settings_window.cpp app/main.cpp app/update_check.cpp PROPERTIES
     COMPILE_DEFINITIONS "LTAKEY_VERSION=\"${PROJECT_VERSION}\"")
+  set_source_files_properties(app/store_package.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20;/EHsc")   # C++/WinRT
   set_source_files_properties(app/LTAKey.rc PROPERTIES
     COMPILE_FLAGS "/dLTAKEY_VERSION_COMMAS=${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},0"
     COMPILE_DEFINITIONS "LTAKEY_VERSION=\"${PROJECT_VERSION}\""
     OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/app/LTAKey.ico)
   target_compile_definitions(LTAKey PRIVATE UNICODE _UNICODE)
-  target_link_libraries(LTAKey PRIVATE engine user32 gdi32 shell32 advapi32 comctl32 comdlg32 uxtheme dwmapi gdiplus normaliz ole32 oleaut32 oleacc uuid winhttp crypt32 wintrust bcrypt)
+  target_link_libraries(LTAKey PRIVATE engine user32 gdi32 shell32 advapi32 comctl32 comdlg32 uxtheme dwmapi gdiplus normaliz ole32 oleaut32 oleacc uuid winhttp crypt32 wintrust bcrypt windowsapp)
   add_custom_command(TARGET LTAKey POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR}/macro.txt
             -DDEST=$<TARGET_FILE_DIR:LTAKey>/macro.txt

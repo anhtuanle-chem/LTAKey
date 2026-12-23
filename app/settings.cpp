@@ -6,6 +6,7 @@
 #include <iterator>
 
 #include "hotkey.h"
+#include "store_package.h"
 
 // Thứ tự các bảng dưới đây được lưu trong settings.ini, chỉ thêm vào cuối
 const wchar_t* const kMethods[] = {
@@ -106,6 +107,10 @@ std::wstring readAutostart() {
 }  // namespace
 
 std::wstring dataPath(const wchar_t* name) {
+    return packaged() ? packageData() + name : programPath(name);
+}
+
+std::wstring programPath(const wchar_t* name) {
     std::wstring p = exePath();
     p.erase(p.find_last_of(L'\\') + 1);
     return p + name;
@@ -189,15 +194,18 @@ bool writeText(const std::wstring& target, const std::wstring& text) {
 }
 
 bool autostartEnabled() {
+    if (packaged()) return packageAutostart();
     const std::wstring value = readAutostart();
     return value == autostartCommand() || value == oldAutostartCommand();
 }
 
 void upgradeAutostart() {
+    if (packaged()) return;
     if (readAutostart() == oldAutostartCommand()) setAutostart(true);
 }
 
 bool setAutostart(bool on) {
+    if (packaged()) return setPackageAutostart(on);
     if (on) {
         std::wstring cmd = autostartCommand();
         return RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"LTAKey", REG_SZ, cmd.c_str(),

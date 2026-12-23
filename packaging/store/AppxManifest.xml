@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap10 desktop rescap">
+  <!-- Name và Publisher là của bản thử. Khi đưa lên Store phải thay bằng giá trị Partner Center cấp. -->
+  <Identity Name="LTA.LTAKey.Thu" Publisher="CN=letuananh" Version="@VERSION@.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>LTAKey (bản thử)</DisplayName>
+    <PublisherDisplayName>LTA</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources>
+    <Resource Language="vi-VN"/>
+    <Resource Language="en-US"/>
+  </Resources>
+  <Applications>
+    <Application Id="LTAKey" Executable="LTAKey.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="LTAKey (bản thử)" Description="Bộ gõ tiếng Việt" BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="LTAKey.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--startup">
+          <desktop:StartupTask TaskId="LTAKeyStartup" Enabled="false" DisplayName="LTAKey"/>
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <!-- Bộ gõ phải nghe và gửi phím cho mọi ứng dụng -->
+    <rescap:Capability Name="runFullTrust"/>
+  </Capabilities>
+</Package>

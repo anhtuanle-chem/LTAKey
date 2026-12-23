@@ -26,6 +26,7 @@
 #include "output.h"
 #include "settings.h"
 #include "settings_window.h"
+#include "store_package.h"
 #include "spell_window.h"
 #include "spelling.h"
 #include "tray.h"
@@ -1175,7 +1176,7 @@ void updateGameTimer() {
 
 // Khi mở, rồi 6 giờ một lần
 void updateVersionTimer(UINT delay = 6 * 60 * 60 * 1000) {
-    if (g_settings.autoUpdate) SetTimer(g_window, kUpdateTimer, delay, nullptr);
+    if (g_settings.autoUpdate && !packaged()) SetTimer(g_window, kUpdateTimer, delay, nullptr);
     else KillTimer(g_window, kUpdateTimer);
 }
 
@@ -1246,7 +1247,9 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
     if (!saveSettings(g_settings)) return writeError();
     if (!imeError.empty()) return imeError;
     if (autostart != autostartEnabled() && !setAutostart(autostart))
-        return T(L"Không đổi được cài đặt khởi động cùng Windows.", L"Could not change the startup setting.");
+        return packaged() ? T(L"Windows đang giữ LTAKey ở trạng thái tắt khởi động. Hãy bật lại trong Settings > Apps > Startup.",
+                              L"Windows is keeping LTAKey from starting. Turn it on in Settings > Apps > Startup.")
+                          : T(L"Không đổi được cài đặt khởi động cùng Windows.", L"Could not change the startup setting.");
     if (!failed.empty())
         notify(T(L"Phím chức năng đang bị ứng dụng khác dùng:", L"Function keys used by another app:") + failed);
     else if (adminChanged)
@@ -1553,7 +1556,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
 
     g_instance = instance;
     g_settings = loadSettings();
-    if (g_settings.runAsAdmin && !isElevated()) {
+    if (g_settings.runAsAdmin && !packaged() && !isElevated()) {
         if (mutex) CloseHandle(mutex);   // nhường chỗ cho bản quyền admin
         if (relaunchElevated(args)) return 0;
         mutex = CreateMutexW(nullptr, TRUE, mutexName);
@@ -1563,9 +1566,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     setEnglishUi(g_settings.englishUi);
     g_vietnamese = g_settings.startVietnamese;
     g_rules = AppRules::parse(readText(dataPath(L"apps.txt")));
+    if (packaged()) CopyFileW(programPath(L"macro.txt").c_str(), dataPath(L"macro.txt").c_str(), TRUE);   // lần chạy đầu
     loadMacros();
     loadKeyMap();
-    std::ifstream words(dataPath(L"tudien.txt"), std::ios::binary);
+    std::ifstream words(programPath(L"tudien.txt"), std::ios::binary);
     if (words) g_speller.loadDictionary({std::istreambuf_iterator<char>(words), {}});
     g_speller.setUserWords(to16(readText(dataPath(L"chinhta.txt"))));
 
