@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "settings.h"
+#include "store_package.h"
 #include "ui.h"
 
 namespace {
@@ -24,7 +25,7 @@ public:
 
 private:
     enum { kList = 100, kName, kAdd, kBrowse, kRemove, kText, kTitle, kField = 200 };
-    static constexpr int kFields = 7;
+    static constexpr int kFields = 7, kEngine = 5;   // kEngine: ô Cơ chế
 
     static const wchar_t* fieldName(int f) {
         switch (f) {
@@ -41,7 +42,7 @@ private:
         switch (f) {
             case 0: return T(fieldName(f), L"V/E");
             case 2: return T(fieldName(f), L"Method");
-            case 5: return T(fieldName(f), L"Engine");
+            case kEngine: return T(fieldName(f), L"Engine");
             case 6: return T(fieldName(f), L"Suggest");
             default: return fieldName(f);
         }
@@ -66,7 +67,7 @@ private:
         if (f == 2) v.insert(v.end(), kMethods, kMethods + kMethodCount);
         if (f == 3) v.insert(v.end(), {off, on});
         if (f == 4) v.insert(v.end(), {T(L"Một lượt", L"One batch"), T(L"Từng phím", L"Key by key"), L"Clipboard"});
-        if (f == 5) v.insert(v.end(), {L"Hook"});
+        if (f == kEngine) v.insert(v.end(), {L"Hook"});
         if (f == 6) v.insert(v.end(), {off, T(L"Ký tự đệm", L"Filler"), T(L"Bôi đen", L"Select")});
         return v;
     }
@@ -102,12 +103,13 @@ private:
         for (int i = 0; i <= kFields + 1; ++i) {
             LVCOLUMNW c{};
             c.mask = LVCF_TEXT | LVCF_WIDTH;
-            c.cx = px(widths[i]);
+            c.cx = packaged() && i == kEngine + 2 ? 0 : px(widths[i]);
             c.pszText = const_cast<wchar_t*>(i > 1 ? heading(i - 2) : i ? T(L"Tiêu đề", L"Title") : T(L"Ứng dụng", L"App"));
             ListView_InsertColumn(list, i, &c);
         }
         for (int f = 0; f < kFields; ++f) {
-            int x = 16 + (f % 4) * 170, y = 274 + (f / 4) * 56;
+            if (packaged() && f == kEngine) continue;   // bản Store chỉ có Hook
+            const int at = packaged() && f > kEngine ? f - 1 : f, x = 16 + (at % 4) * 170, y = 274 + (at / 4) * 56;
             label(fieldName(f), x, y, 160);
             combo(kField + f, x, y + 20, 162);
             for (const wchar_t* c : choices(f)) addItem(kField + f, c);

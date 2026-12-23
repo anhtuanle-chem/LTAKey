@@ -153,6 +153,7 @@ private:
             status(T(L"Cần API key để dùng AI. Nhập key rồi bấm lại nút này.", L"The AI needs an API key. Enter it, then click again."));
             return aiSettings();
         }
+        if (actions_.mayAskAi && !actions_.mayAskAi(hwnd_, c.provider)) return status(T(L"Chưa gửi gì cho AI.", L"Nothing was sent to the AI."));
         provider_ = c.provider;
         job_ = startAiSpelling(hwnd_, kPosted, c, s, speller_.modernTone);
         if (!job_) return warn(T(L"Không bắt đầu được, hãy thử lại.", L"Could not start, try again."));

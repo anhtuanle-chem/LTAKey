@@ -218,4 +218,5 @@ bool canInstallUpdate() {
     return !g_release.path.empty() && GetFileAttributesW((folderOfExe() + L"\\unins000.exe").c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
-void openReleasesPage() { openWebPage(L"https://github.com/" LTAKEY_REPO L"/releases/latest"); }
+void openProjectPage(const std::wstring& path) { openWebPage(L"https://github.com/" LTAKEY_REPO + path); }
+void openReleasesPage() { openProjectPage(L"/releases/latest"); }

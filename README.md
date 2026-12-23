@@ -6,13 +6,13 @@ Dùng engine `ukengine` của UniKey, tác giả Phạm Kim Long.
 
 **English:** LTAKey is a free, open-source Vietnamese keyboard for Windows 10/11 (64-bit). It offers Telex, VNI, VIQR and
 custom input methods, 17 character sets, text macros, per-app settings, charset conversion and spelling checks. It works
-as a keyboard hook or as a Windows IME, and does not record or send what you type. An optional AI check, using your own
-Anthropic API key, sends only the text you submit to it.
+as a keyboard hook or as a Windows IME, and does not record what you type. An optional AI check uses your own
+API key and sends text only to the provider you choose.
 
 ## Chữ ký và quyền riêng tư
 
 Các file của LTAKey có chữ ký tự cấp tên **letuananh**. Windows không nhận ra người cấp nên vẫn có thể hỏi lại khi mở file cài.
-Xem [Chữ ký và quyền riêng tư](docs/CHU-KY.md).
+Xem [Chữ ký](docs/CHU-KY.md) và [Chính sách quyền riêng tư](docs/QUYEN-RIENG-TU.md).
 
 ## Build
 

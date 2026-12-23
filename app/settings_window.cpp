@@ -32,7 +32,7 @@ enum Id {
     kCharset = 100, kMethod, kEditKeyMap, kEditMacros, kEditApps, kConverter, kDefaults, kQuit,
     kAutostart, kHotkey, kRestoreKey, kF4Charset, kPopupPosition, kLetterV, kOutlineV, kLetterE, kOutlineE,
     kSpelling, kMechanismKey, kInstallIme, kUninstallIme, kConvertClipboard,
-    kZoom, kLicense, kFolder, kReleases, kCheckUpdate, kInstallUpdate, kUpdateNow, kGuide, kSpellKey, kAiKeys,
+    kZoom, kLicense, kFolder, kReleases, kPrivacyPage, kSource, kReport, kCheckUpdate, kInstallUpdate, kUpdateNow, kGuide, kSpellKey, kAiKeys,
     kModifier = 200,   // 4 ô Ctrl Shift Alt Win
     kFn = 210,         // 12 ô F1..F12
     kNavItem = 230,    // các mục bên trái
@@ -177,6 +177,16 @@ bool askAiConsent(HWND owner, int provider) {
                                T(L" ngay trong lúc gõ. LTAKey bỏ qua ô mật khẩu và chế độ E, nhưng không biết nội dung nào khác là riêng tư.\n\nBật chứ?",
                                  L" while you type. LTAKey skips password boxes and E mode, but cannot tell what else is private.\n\nTurn it on?")).c_str(),
                        L"LTAKey", MB_ICONWARNING | MB_YESNO | (owner ? 0 : MB_SETFOREGROUND | MB_TOPMOST)) == IDYES;
+}
+
+bool askAiTextConsent(HWND owner, int provider) {
+    const std::wstring ai = aiProviders()[provider].name;
+    return MessageBoxW(owner, (T(L"Văn bản trong ô này sẽ được gửi tới ", L"The text in this box will be sent to ") + ai +
+                               T(L" để tìm lỗi, bằng API key của bạn. Hãng đó xử lý văn bản theo chính sách của họ. Đừng gửi mật khẩu hay nội dung cần giữ kín.\n\n"
+                                 L"Từ lần sau LTAKey không hỏi lại. Muốn thôi gửi, hãy xoá key trong mục Trợ lý AI.\n\nĐồng ý gửi?",
+                                 L" to find mistakes, using your API key. That provider handles it under its own policy. Do not send passwords or confidential text.\n\n"
+                                 L"LTAKey will not ask again. To stop sending text, forget the key on the AI assistant page.\n\nSend it?")).c_str(),
+                       L"LTAKey", MB_ICONINFORMATION | MB_YESNO) == IDYES;
 }
 
 namespace {
@@ -412,8 +422,8 @@ private:
         HWND key = on(add(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD, kAiKey, x, y_ + 2, w, 26, WS_EX_CLIENTEDGE));
         SendMessageW(key, EM_SETLIMITTEXT, 500, 0);
         hint(key, L"");
-        about(T(L"Key được mã hoá theo tài khoản Windows của bạn rồi lưu trong ai.ini cạnh LTAKey.exe. Chép file này sang máy khác thì không đọc được.",
-                L"The key is encrypted for your Windows account and saved in ai.ini next to LTAKey.exe. The file cannot be read on another computer."));
+        about(T(L"Key được mã hoá theo tài khoản Windows của bạn rồi lưu trong ai.ini. Chép file này sang máy khác thì không đọc được.",
+                L"The key is encrypted for your Windows account and saved in ai.ini. The file cannot be read on another computer."));
         tip(on(button(T(L"Kiểm tra kết nối", L"Test connection"), kAiTest, end_ - side, y_ + 2, side, false, 26)),
             T(L"Lấy danh sách model rồi nhờ AI sửa một câu mẫu có sẵn, để biết chắc key và model chạy được. Chạy được thì lưu luôn. Tốn một lượt dùng rất nhỏ.",
               L"Gets the model list, then asks the AI to fix a built-in sample sentence, so you know the key and model really work. Saves them if they do. Uses one very small request."));
@@ -560,13 +570,21 @@ private:
         y_ += 2 * kRow;
         act(T(L"Giấy phép GPL, miễn phí", L"Free software (GPL)"), T(L"Giấy phép", L"License"), kLicense);
         about(T(L"Phần mềm tự do GPL-2.0-or-later, không kèm bảo hành.", L"Free software under GPL-2.0-or-later, with no warranty."));
-        act(T(L"Các bản đã phát hành", L"All releases"), T(L"Mở trang", L"Open page"), kReleases);
-        about(T(L"Mở trang phát hành của LTAKey trên GitHub.", L"Opens LTAKey's releases page on GitHub."));
-
-        if (packaged()) {
-            rows(1, T(L"Cập nhật", L"Updates"), 1);
+        const wchar_t* page = T(L"Mở trang", L"Open page");
+        if (packaged()) {   // Store tự cập nhật, và yêu cầu có chính sách riêng tư cùng chỗ báo nội dung AI
+            act(T(L"Chính sách riêng tư", L"Privacy policy"), page, kPrivacyPage);
+            about(T(L"LTAKey dùng dữ liệu nào, gửi cho ai và cách tắt. Mở trong trình duyệt.", L"What data LTAKey uses, who receives it and how to turn that off. Opens in your browser."));
+            rows(1, T(L"Cập nhật và hỗ trợ", L"Updates and support"), 3);
             name(T(L"Microsoft Store tự cập nhật LTAKey.", L"Microsoft Store keeps LTAKey up to date."), kInner);
+            y_ += kRow;
+            act(T(L"Báo lỗi, nội dung AI", L"Report a problem or AI content"), page, kReport);
+            about(T(L"Báo lỗi của LTAKey, hoặc gợi ý không phù hợp do AI tạo ra. Mở trang công khai trên GitHub, cần tài khoản GitHub. Đừng dán nội dung riêng tư hay API key.",
+                    L"Report a problem in LTAKey or an inappropriate suggestion made by the AI. Opens a public GitHub page and needs a GitHub account. Do not paste private text or your API key."));
+            act(T(L"Mã nguồn", L"Source code"), page, kSource);
+            about(T(L"Mã nguồn đầy đủ của LTAKey trên GitHub.", L"LTAKey's full source code on GitHub."));
         } else {
+        act(T(L"Các bản đã phát hành", L"All releases"), page, kReleases);
+        about(T(L"Mở trang phát hành của LTAKey trên GitHub.", L"Opens LTAKey's releases page on GitHub."));
         rows(1, T(L"Cập nhật", L"Updates"), 4);
         updateLabel_ = on(add(L"STATIC", L"", SS_NOPREFIX, -1, left_ + kPad, y_ + 5, kInner, 2 * kRow - 8));
         y_ += 2 * kRow;
@@ -848,7 +866,7 @@ private:
         for (int i = 0; i < 4; ++i) s.fnModifiers |= checked(kModifier + i) << i;
         for (int i = 0; i < 12; ++i) s.fnKeys |= checked(kFn + i) << i;
         for (int i = 0; i < static_cast<int>(std::size(kChecks)); ++i)
-            s.*kChecks[i].member = checked(kCheck + i);
+            if (item(kCheck + i)) s.*kChecks[i].member = checked(kCheck + i);   // mục bị ẩn thì giữ giá trị cũ
         return s;
     }
 
@@ -962,6 +980,9 @@ private:
             case kUpdateNow:
             case kInstallUpdate: return installUpdate();
             case kReleases: return openReleasesPage();
+            case kPrivacyPage: return openProjectPage(L"/blob/main/docs/QUYEN-RIENG-TU.md");
+            case kSource: return openProjectPage(L"");
+            case kReport: return openProjectPage(L"/issues/new");
             case kLicense: return openData(L"LICENSE.txt");
             case kFolder: return openData(L"");
             case kSpelling: return actions_.checkSpelling();

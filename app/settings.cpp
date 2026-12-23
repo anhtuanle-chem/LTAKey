@@ -42,6 +42,7 @@ const Field kFields[] = {
     {L"AiLive", &Settings::aiLive, 1},
     {L"AiStatus", &Settings::aiStatus, 1},
     {L"AiConsent", &Settings::aiConsent, 1},
+    {L"AiTextConsent", &Settings::aiTextConsent, 1},
     {L"UsLayoutOnly", &Settings::usLayoutOnly, 1},
     {L"SuggestFix1", &Settings::suggestFix1, 1},
     {L"SuggestFix2", &Settings::suggestFix2, 1},

@@ -13,6 +13,7 @@ struct SpellActions {
     std::function<std::wstring(const std::wstring& word)> ignoreWord;
     std::function<void(HWND window, const std::wstring& text)> pasteBack;   // thay đoạn đang bôi đen trong cửa sổ đó
     std::function<void()> aiSettings;
+    std::function<bool(HWND owner, int provider)> mayAskAi;   // người dùng đồng ý gửi văn bản tới hãng này; để trống là không cần hỏi
 };
 
 void showSpellWindow(HINSTANCE instance, const vk::Speller& speller, SpellActions actions,

@@ -12,6 +12,8 @@ do tác giả đóng gói và chưa bị sửa. Windows không nhận ra ngườ
 
 ## Quyền riêng tư
 
+Bản đầy đủ, có tiếng Anh: [Chính sách quyền riêng tư](QUYEN-RIENG-TU.md).
+
 LTAKey chỉ nối mạng trong các trường hợp sau:
 
 - **Kiểm tra bản mới**: mỗi lần mở, vài giờ một lần sau đó, và khi bạn bấm nút. LTAKey hỏi GitHub số phiên bản mới nhất và không

@@ -21,6 +21,7 @@ struct SettingsActions {
 constexpr int kAiPage = 2;
 void showSettingsWindow(HINSTANCE instance, const Settings& s, bool autostart, SettingsActions actions, int page = -1);   // -1: trang đầu, hoặc trang đang xem
 bool askAiConsent(HWND owner, int provider);   // hỏi trước khi bắt đầu gửi chữ đang gõ tới AI
+bool askAiTextConsent(HWND owner, int provider);   // hỏi trước lần đầu gửi một đoạn văn tới AI
 bool settingsWindowOpen();
 void refreshSettingsUpdate();   // vẽ lại theo updateState()
 const wchar_t* imeUpdatedText();

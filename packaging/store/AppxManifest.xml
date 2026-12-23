@@ -5,11 +5,11 @@
          xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap10 desktop rescap">
-  <!-- Name và Publisher là của bản thử. Khi đưa lên Store phải thay bằng giá trị Partner Center cấp. -->
-  <Identity Name="LTA.LTAKey.Thu" Publisher="CN=letuananh" Version="@VERSION@.0" ProcessorArchitecture="x64"/>
+  <!-- @...@ do pack.ps1 điền -->
+  <Identity Name="@NAME@" Publisher="@PUBLISHER@" Version="@VERSION@.0" ProcessorArchitecture="x64"/>
   <Properties>
-    <DisplayName>LTAKey (bản thử)</DisplayName>
-    <PublisherDisplayName>LTA</PublisherDisplayName>
+    <DisplayName>@TITLE@</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_NAME@</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -21,7 +21,7 @@
   </Resources>
   <Applications>
     <Application Id="LTAKey" Executable="LTAKey.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="LTAKey (bản thử)" Description="Bộ gõ tiếng Việt" BackgroundColor="transparent"
+      <uap:VisualElements DisplayName="@TITLE@" Description="Bộ gõ tiếng Việt cho Windows" BackgroundColor="transparent"
                           Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
       <Extensions>
         <desktop:Extension Category="windows.startupTask" Executable="LTAKey.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--startup">

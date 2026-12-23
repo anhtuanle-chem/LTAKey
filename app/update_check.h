@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <string>
 
 struct UpdateState {
     enum Kind { Unknown, Checking, NoRelease, Latest, Available, Downloading, Installing, CheckFailed, DownloadFailed, Rejected };
@@ -18,3 +19,4 @@ void installUpdate(HWND window, UINT message);
 void takeUpdateReply(LPARAM reply);
 bool canInstallUpdate();   // false: bản portable, hoặc bản phát hành không có trình cài đặt. Khi đó mở trang tải về
 void openReleasesPage();
+void openProjectPage(const std::wstring& path);   // trang của LTAKey trên GitHub, path nối sau tên kho

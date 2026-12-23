@@ -926,7 +926,16 @@ std::wstring ignoreWord(const std::wstring& word) {
 
 void pasteBack(HWND window, const std::wstring& text);
 void openAiPage();
-void checkSpelling() { showSpellWindow(g_instance, g_speller, {editWords, ignoreWord, pasteBack, openAiPage}); }
+// Microsoft Store đòi hỏi ý kiến trước lần gửi đầu tiên
+bool mayAskAi(HWND owner, int provider) {
+    if (!packaged() || g_settings.aiTextConsent) return true;
+    if (!askAiTextConsent(owner, provider)) return false;
+    g_settings.aiTextConsent = 1;
+    saveSettings(g_settings);
+    return true;
+}
+SpellActions spellActions() { return {editWords, ignoreWord, pasteBack, openAiPage, mayAskAi}; }
+void checkSpelling() { showSpellWindow(g_instance, g_speller, spellActions()); }
 
 // ---- Soát chữ đang bôi đen: nhờ ứng dụng chép ra clipboard, đọc rồi trả clipboard lại ----
 
@@ -992,7 +1001,7 @@ void grabStep() {
         finish();
         if (!g_grab.old.empty()) setClipboardText(g_window, g_grab.old, true);
         if (text.find_first_not_of(L" \t\r\n") == std::wstring::npos) return notify(T(L"Chỗ đang chọn không có chữ.", L"The selection has no text."));
-        showSpellWindow(g_instance, g_speller, {editWords, ignoreWord, pasteBack, openAiPage}, text, g_grab.window);
+        showSpellWindow(g_instance, g_speller, spellActions(), text, g_grab.window);
     } else if (g_grab.step == 3) {
         if (late) return finish();
         if (held || GetForegroundWindow() != g_grab.window) return;
@@ -1233,8 +1242,9 @@ std::wstring saveSettingsForm(const Settings& s, bool autostart) {
         }
     }
     bool adminChanged = s.runAsAdmin != g_settings.runAsAdmin;
-    int from = g_settings.toolFrom, to = g_settings.toolTo;   // có thể vừa đổi ở cửa sổ chuyển mã
+    int from = g_settings.toolFrom, to = g_settings.toolTo, consent = g_settings.aiTextConsent;   // có thể vừa đổi ở cửa sổ khác
     g_settings = s;
+    g_settings.aiTextConsent = consent;
     g_settings.toolFrom = from;
     g_settings.toolTo = to;
     applyTheme();

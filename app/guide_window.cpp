@@ -3,8 +3,10 @@
 #include <windows.h>
 
 #include <iterator>
+#include <sstream>
 #include <string>
 
+#include "store_package.h"
 #include "ui.h"
 
 namespace {
@@ -12,6 +14,7 @@ namespace {
 struct Topic { wchar_t icon; const wchar_t *vi, *en, *textVi, *textEn; };
 
 // Theo thứ tự của enum Guide
+// Dòng bắt đầu bằng [exe] chỉ hiện ở bản thường, [store] chỉ hiện ở bản Microsoft Store
 const Topic kTopics[] = {
 {0xE80F, L"Bắt đầu", L"Getting started",
 LR"(LTAKey chạy ngầm. Biểu tượng chữ V (đang gõ tiếng Việt) hoặc E (đang tắt) nằm ở khay hệ thống, cạnh đồng hồ. Nếu không thấy, hãy bấm dấu ^ rồi kéo biểu tượng ra ngoài.
@@ -113,7 +116,7 @@ Old: hòa, thủy. New: hoà, thuỷ. Both are correct.)"},
 LR"(PHÍM CHÍNH
 - Alt+Z: bật hoặc tắt tiếng Việt.
 - Ctrl+Alt+A: bật hoặc tắt AI soát khi đang gõ. Ctrl+Alt+G: soát chữ đang chọn. Đổi ở mục Trợ lý AI.
-- Chuyển Hook/IME và Trả từ về phím gốc: chưa đặt sẵn, bạn tự chọn trong mục Gõ phím > Phím tắt.
+[exe]- Chuyển Hook/IME và Trả từ về phím gốc: chưa đặt sẵn, bạn tự chọn trong mục Gõ phím > Phím tắt.
 
 ĐỔI PHÍM
 Bấm vào ô phím tắt rồi bấm tổ hợp phím mới. Bấm Delete để bỏ, Esc để giữ phím cũ.
@@ -133,7 +136,8 @@ F12 khởi động lại bộ gõ khi gõ bị lỗi)",
 LR"(MAIN KEYS
 - Alt+Z: turn Vietnamese on or off.
 - Ctrl+Alt+A: turn AI checking as you type on or off. Ctrl+Alt+G: check the selected text. Change them on the AI assistant page.
-- Switch hook/IME and Restore typed keys have no default. Choose them under Typing > Shortcuts.
+[exe]- Switch hook/IME and Restore typed keys have no default. Choose them under Typing > Shortcuts.
+[store]- Restore typed keys has no default. Choose it under Typing > Shortcuts.
 
 CHANGING A SHORTCUT
 Click the box, then press the new shortcut. Delete removes it, Esc keeps the old one.
@@ -162,7 +166,8 @@ DANH SÁCH RIÊNG
 Mục Nâng cao > Danh sách. Với mỗi ứng dụng có thể chọn:
 - Luôn bật hoặc luôn tắt tiếng Việt
 - Bảng mã, kiểu gõ, gõ tắt riêng
-- Cách gửi phím, cách sửa lỗi gợi ý, luôn dùng Hook
+[exe]- Cách gửi phím, cách sửa lỗi gợi ý, luôn dùng Hook
+[store]- Cách gửi phím, cách sửa lỗi gợi ý
 
 THEO TIÊU ĐỀ CỬA SỔ
 Điền thêm ô "Tiêu đề có chữ" để quy tắc chỉ áp dụng cho một trang hay một tài liệu. Ví dụ ứng dụng chrome.exe, tiêu đề Google Docs; Gmail. Các tiêu đề cách nhau bằng dấu chấm phẩy.
@@ -179,7 +184,8 @@ YOUR OWN LIST
 Advanced page > Edit list. For each app you can choose:
 - Vietnamese always on or always off
 - Its own charset, input method and macros
-- How keys are sent, the autocomplete fix, always use the hook
+[exe]- How keys are sent, the autocomplete fix, always use the hook
+[store]- How keys are sent, the autocomplete fix
 
 BY WINDOW TITLE
 Fill in "Title contains" to limit a rule to one page or document. Example: app chrome.exe, title Google Docs; Gmail. Separate titles with semicolons.
@@ -202,11 +208,12 @@ Trong nội dung, viết mẫu ngày giờ giữa hai dấu %:
 Viết một dấu | ở chỗ muốn đặt con trỏ. Ví dụ \frac{|}{} sẽ đưa con trỏ vào giữa cặp ngoặc đầu. Muốn có một dấu | thật thì viết %|%.
 
 CÁC MỤC LIÊN QUAN
-- Vẫn gõ tắt khi tắt tiếng Việt: chỉ có ở cơ chế Hook.
+[exe]- Vẫn gõ tắt khi tắt tiếng Việt: chỉ có ở cơ chế Hook.
+[store]- Vẫn gõ tắt khi tắt tiếng Việt: dùng được cả khi biểu tượng là chữ E.
 - Dùng clipboard khi gõ tắt: bật nếu nội dung dài bị chậm hoặc thiếu chữ.
 
 SAO LƯU
-Bảng gõ tắt nằm trong macro.txt cạnh LTAKey.exe. Bấm "Tải từ file..." trong bảng gõ tắt để lấy từ một file khác.)",
+Bảng gõ tắt nằm trong macro.txt (mở bằng Cài đặt chung > Mở thư mục). Bấm "Tải từ file..." trong bảng gõ tắt để lấy từ một file khác.)",
 LR"(HOW IT WORKS
 Open Typing > Macros > Edit table and add a line: Replace "vn", With "Việt Nam".
 Then type vn followed by Space, Enter or Tab to get Việt Nam.
@@ -221,11 +228,12 @@ CURSOR POSITION
 Put one | where the cursor should go. For example \frac{|}{} places it inside the first braces. For a real | write %|%.
 
 RELATED OPTIONS
-- Macros also when Vietnamese is off: keyboard hook only.
+[exe]- Macros also when Vietnamese is off: keyboard hook only.
+[store]- Macros also when Vietnamese is off: they work even when the icon shows E.
 - Use clipboard for macros: turn on if long macros are slow or lose letters.
 
 BACKUP
-Macros are in macro.txt next to LTAKey.exe. "Load from file..." in the macro table reads another file.)"},
+Macros are in macro.txt (use General > Open folder). "Load from file..." in the macro table reads another file.)"},
 
 {0xE73E, L"Chính tả", L"Spelling",
 LR"(LTAKey có ba mức kiểm tra.
@@ -233,7 +241,8 @@ LR"(LTAKey có ba mức kiểm tra.
 1. TRONG LÚC GÕ
 - Kiểm tra chính tả: chỉ bỏ dấu khi các chữ ghép được thành âm tiếng Việt.
 - Trả lại phím gốc khi từ sai: từ không phải tiếng Việt thì trả lại đúng phím đã bấm.
-- Nhắc lỗi chính tả khi gõ: hiện ô nhỏ ngay dưới chữ đang gõ (ứng dụng không cho biết chỗ con trỏ thì ô nằm ở góc màn hình). Bấm Ctrl+dấu cách, hoặc bấm vào ô, để sửa. Gõ tiếp là bỏ qua. Ở cơ chế IME thì chỉ nhắc, không sửa thay được.
+- Nhắc lỗi chính tả khi gõ: hiện ô nhỏ ngay dưới chữ đang gõ (ứng dụng không cho biết chỗ con trỏ thì ô nằm ở góc màn hình). Bấm Ctrl+dấu cách, hoặc bấm vào ô, để sửa. Gõ tiếp là bỏ qua.
+[exe]  Ở cơ chế IME thì chỉ nhắc, không sửa thay được.
 
 2. KIỂM TRA MỘT ĐOẠN VĂN, TRÊN MÁY
 Mở Trợ lý AI > Soát một đoạn văn, dán văn bản rồi bấm "Kiểm tra". Phần này dùng từ điển có sẵn, không cần mạng. Nó bắt tốt lỗi hỏi/ngã và gõ nhầm phím, nhưng không hiểu nghĩa của câu nên còn bỏ sót.
@@ -264,7 +273,8 @@ LR"(LTAKey checks spelling at three levels.
 1. WHILE YOU TYPE
 - Spell check: adds marks only when the letters can form a Vietnamese syllable.
 - Restore keys for invalid words: puts back what you typed if the word is not Vietnamese.
-- Warn about misspellings: shows a hint with the right word just below what you are typing (or in the screen corner if the app does not say where the cursor is). Press Ctrl+Space or click it to fix the word, or keep typing to ignore it. With the IME mechanism it only warns.
+- Warn about misspellings: shows a hint with the right word just below what you are typing (or in the screen corner if the app does not say where the cursor is). Press Ctrl+Space or click it to fix the word, or keep typing to ignore it.
+[exe]  With the IME mechanism it only warns.
 
 2. A WHOLE TEXT, ON YOUR COMPUTER
 Open AI assistant > Check a text, paste the text and click "Check". This uses the built-in dictionary and works offline. It is good at mixed-up tones and typing slips, but does not understand the sentence and misses some mistakes.
@@ -454,7 +464,8 @@ If an app does not work well with the IME, open Advanced > Edit list and set its
 {0xE9CE, L"Khi gặp lỗi", L"Problems",
 LR"(KHÔNG GÕ ĐƯỢC TIẾNG VIỆT
 - Xem biểu tượng ở khay: chữ E là đang tắt, bấm Alt+Z.
-- Chỉ bị ở một ứng dụng: ứng dụng đó có thể chạy quyền admin. Bật Cài đặt chung > Chạy với quyền admin rồi mở lại LTAKey.
+[store]- Chỉ bị ở một ứng dụng: ứng dụng đó có thể chạy quyền admin. Windows không cho LTAKey gõ vào đó. Hãy mở ứng dụng theo cách thường.
+[exe]- Chỉ bị ở một ứng dụng: ứng dụng đó có thể chạy quyền admin. Bật Cài đặt chung > Chạy với quyền admin rồi mở lại LTAKey.
 - Xem ứng dụng đó có bị đặt "Luôn tắt" trong danh sách riêng không.
 - Tắt EVKey, UniKey nếu đang chạy.
 
@@ -462,7 +473,7 @@ CHỮ BỊ LẶP, NHƯ "đđ" HOẶC "tiêế"
 Thường do gợi ý tự điền của trình duyệt hay Excel. Vào mục Nâng cao:
 1. Bật "Sửa lỗi gợi ý, cách 1".
 2. Chưa hết thì bật cách 2.
-3. Vẫn chưa hết thì thử cơ chế IME.
+[exe]3. Vẫn chưa hết thì thử cơ chế IME.
 
 MẤT CHỮ HOẶC NHẢY CHỮ
 Tắt "Gửi cả cụm phím một lượt". Nếu chỉ bị ở một ứng dụng, hãy đặt riêng cho ứng dụng đó trong danh sách.
@@ -475,12 +486,13 @@ Bấm Ctrl+Shift+Alt+F12 để khởi động lại bộ gõ.
 
 PHÍM TẮT KHÔNG CHẠY
 Ứng dụng khác có thể đang giữ tổ hợp phím đó. Hãy chọn tổ hợp khác trong mục Gõ phím > Phím tắt.
-
-WINDOWS CẢNH BÁO KHI CÀI
-File của LTAKey dùng chữ ký tự cấp nên Windows chưa nhận ra nhà phát hành. Chỉ tải từ trang phát hành chính thức trên GitHub.)",
+[exe]
+[exe]WINDOWS CẢNH BÁO KHI CÀI
+[exe]File của LTAKey dùng chữ ký tự cấp nên Windows chưa nhận ra nhà phát hành. Chỉ tải từ trang phát hành chính thức trên GitHub.)",
 LR"(VIETNAMESE DOES NOT WORK
 - Look at the tray icon: E means off, so press Alt+Z.
-- Only in one app: it may run as administrator. Turn on General > Run as administrator and restart LTAKey.
+[store]- Only in one app: it may run as administrator. Windows does not let LTAKey type there. Open that app normally instead.
+[exe]- Only in one app: it may run as administrator. Turn on General > Run as administrator and restart LTAKey.
 - Check whether the app is set to "Always off" in your list.
 - Close EVKey or UniKey if they are running.
 
@@ -488,7 +500,7 @@ DOUBLED LETTERS, SUCH AS "đđ" OR "tiêế"
 Usually caused by autocomplete in browsers or Excel. On the Advanced page:
 1. Turn on "Autocomplete fix 1".
 2. If that is not enough, turn on fix 2.
-3. If it still happens, try the IME mechanism.
+[exe]3. If it still happens, try the IME mechanism.
 
 MISSING OR REORDERED LETTERS
 Turn off "Send keys in one batch". If only one app is affected, set it for that app in the list.
@@ -501,42 +513,56 @@ Press Ctrl+Shift+Alt+F12 to reset LTAKey.
 
 A SHORTCUT DOES NOTHING
 Another app may be using it. Choose a different one under Typing > Shortcuts.
-
-WINDOWS WARNS WHEN INSTALLING
-LTAKey uses a self-signed certificate, so Windows does not recognize the publisher. Download only from the official GitHub releases page.)"},
+[exe]
+[exe]WINDOWS WARNS WHEN INSTALLING
+[exe]LTAKey uses a self-signed certificate, so Windows does not recognize the publisher. Download only from the official GitHub releases page.)"},
 
 {0xE72E, L"Riêng tư, cập nhật", L"Privacy, updates",
 LR"(CHỮ BẠN GÕ
-Bộ gõ phải nhận phím để ghép dấu. Chữ đang gõ chỉ nằm trong bộ nhớ, không ghi ra file và không gửi đi đâu.
+Bộ gõ phải nhận phím để ghép dấu. Chữ đang gõ chỉ nằm trong bộ nhớ, không ghi ra file. LTAKey chỉ gửi chữ đi khi bạn dùng AI, như dưới đây.
 
 KHI NÀO LTAKEY NỐI MẠNG
 Chỉ trong các trường hợp sau:
-1. Kiểm tra bản mới: mỗi lần mở và vài giờ một lần, LTAKey hỏi GitHub số phiên bản mới nhất, không gửi thông tin nào về bạn. Tắt được trong mục Thông tin.
-2. Bạn bấm "Cập nhật ngay": tải bộ cài từ GitHub.
-3. Bạn bấm "Kiểm tra bằng AI", soát chữ đang chọn khi đã nhập key, hoặc đã bật "AI soát lỗi khi đang gõ" (mặc định tắt). Văn bản được gửi tới hãng AI bạn chọn.
-4. Bạn bấm "Kiểm tra kết nối" trong mục Trợ lý AI. Key và một câu mẫu có sẵn được gửi tới hãng đó.
+[exe]- Kiểm tra bản mới: mỗi lần mở và vài giờ một lần, LTAKey hỏi GitHub số phiên bản mới nhất, không gửi thông tin nào về bạn. Tắt được trong mục Thông tin.
+[exe]- Bạn bấm "Cập nhật ngay": tải bộ cài từ GitHub.
+- Bạn bấm "Kiểm tra bằng AI", soát chữ đang chọn khi đã nhập key, hoặc đã bật "AI soát lỗi khi đang gõ" (mặc định tắt). Văn bản được gửi tới hãng AI bạn chọn.
+- Bạn bấm "Kiểm tra kết nối" trong mục Trợ lý AI. Key và một câu mẫu có sẵn được gửi tới hãng đó.
 
 CẬP NHẬT
-Khi có bản mới, nút "Cập nhật ngay" hiện ở góc dưới bên trái cửa sổ chính. Bấm vào thì LTAKey tải bộ cài, kiểm tra chữ ký, cài đè rồi tự mở lại. Cài đặt và bảng gõ tắt vẫn giữ nguyên. LTAKey không cài gì khi bạn chưa bấm.
-Bản portable không tự cài được: nút sẽ mở trang tải về.
+[store]Microsoft Store tự cập nhật LTAKey. Cài đặt và bảng gõ tắt vẫn giữ nguyên.
+[store]
+[store]BÁO LỖI, BÁO NỘI DUNG AI KHÔNG PHÙ HỢP
+[store]Vào Thông tin > Báo lỗi, nội dung AI. Trang mở ra là trang công khai, đừng dán nội dung riêng tư hay API key.
+[store]
+[store]GỠ CÀI ĐẶT
+[store]Settings > Apps > Installed apps > LTAKey > Uninstall. Windows xoá luôn cài đặt, bảng gõ tắt và API key đã lưu.
+[exe]Khi có bản mới, nút "Cập nhật ngay" hiện ở góc dưới bên trái cửa sổ chính. Bấm vào thì LTAKey tải bộ cài, kiểm tra chữ ký, cài đè rồi tự mở lại. Cài đặt và bảng gõ tắt vẫn giữ nguyên. LTAKey không cài gì khi bạn chưa bấm.
+[exe]Bản portable không tự cài được: nút sẽ mở trang tải về.
 
 SAO LƯU, CHUYỂN MÁY
 Vào Cài đặt chung > Mở thư mục rồi chép các file:
 settings.ini (cài đặt), macro.txt (gõ tắt), apps.txt (theo ứng dụng), keymap.txt (kiểu gõ tự định nghĩa), chinhta.txt (từ của tôi).
 ai.ini chứa key đã mã hoá, chép sang máy khác không dùng được. Hãy nhập lại key ở máy mới.)",
 LR"(WHAT YOU TYPE
-An input method has to receive keys to add marks. Your text stays in memory. It is not written to a file or sent anywhere.
+An input method has to receive keys to add marks. Your text stays in memory and is not written to a file. LTAKey sends text only when you use the AI, as described below.
 
 WHEN LTAKEY USES THE NETWORK
 Only when:
-1. Checking for updates: each time it opens and every few hours, LTAKey asks GitHub for the latest version number and sends nothing about you. You can turn this off on the About page.
-2. You click "Update now": it downloads the installer from GitHub.
-3. You click "Check with AI", check selected text with a key entered, or have turned on "AI checks as you type" (off by default). The text goes to the AI provider you chose.
-4. You click "Test connection" on the AI assistant page. The key and a built-in sample sentence are sent to that provider.
+[exe]- Checking for updates: each time it opens and every few hours, LTAKey asks GitHub for the latest version number and sends nothing about you. You can turn this off on the About page.
+[exe]- You click "Update now": it downloads the installer from GitHub.
+- You click "Check with AI", check selected text with a key entered, or have turned on "AI checks as you type" (off by default). The text goes to the AI provider you chose.
+- You click "Test connection" on the AI assistant page. The key and a built-in sample sentence are sent to that provider.
 
 UPDATES
-When there is a new version, an "Update now" button appears at the lower left of the main window. Click it and LTAKey downloads the installer, checks its signature, installs over the old version and reopens. Your settings and macros are kept. Nothing is installed until you click.
-The portable version cannot update itself: the button opens the download page.
+[store]Microsoft Store keeps LTAKey up to date. Your settings and macros are kept.
+[store]
+[store]REPORTING A PROBLEM OR INAPPROPRIATE AI CONTENT
+[store]Open About > Report a problem or AI content. The page that opens is public, so do not paste private text or your API key.
+[store]
+[store]UNINSTALLING
+[store]Settings > Apps > Installed apps > LTAKey > Uninstall. Windows also deletes your settings, macros and saved API key.
+[exe]When there is a new version, an "Update now" button appears at the lower left of the main window. Click it and LTAKey downloads the installer, checks its signature, installs over the old version and reopens. Your settings and macros are kept. Nothing is installed until you click.
+[exe]The portable version cannot update itself: the button opens the download page.
 
 BACKUP AND MOVING
 Open General > Open folder and copy these files:
@@ -556,9 +582,13 @@ public:
         topic_ = topic;
         for (int i = 0; i < kTopicCount; ++i) setCheck(kNav + i, i == topic);
         std::wstring s;
-        for (const wchar_t* p = T(kTopics[topic].textVi, kTopics[topic].textEn); *p; ++p) {
-            if (*p == L'\n') s += L'\r';
-            s += *p;
+        std::wistringstream lines(T(kTopics[topic].textVi, kTopics[topic].textEn));
+        const std::wstring mine = packaged() ? L"[store]" : L"[exe]", other = packaged() ? L"[exe]" : L"[store]";
+        for (std::wstring line; std::getline(lines, line);) {
+            if (line.rfind(other, 0) == 0) continue;
+            if (line.rfind(mine, 0) == 0) line.erase(0, mine.size());
+            if (!s.empty()) s += L"\r\n";
+            s += line;
         }
         SetWindowTextW(item(kBody), s.c_str());
     }
@@ -567,8 +597,11 @@ private:
     enum { kBody = 100, kNav = 200 };
 
     void build() override {
+        int y = 8;
         for (int i = 0; i < kTopicCount; ++i) {
-            HWND h = navItem(T(kTopics[i].vi, kTopics[i].en), kTopics[i].icon, kNav + i, 8, 8 + i * 37, 168);
+            if (packaged() && i == static_cast<int>(Guide::Mechanism)) continue;   // bản Store chỉ có Hook
+            HWND h = navItem(T(kTopics[i].vi, kTopics[i].en), kTopics[i].icon, kNav + i, 8, y, 168);
+            y += 37;
             if (!i) SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) | WS_GROUP | WS_TABSTOP);
         }
         HWND body = add(L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, kBody, 188, 8, 480, 406,
