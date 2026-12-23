@@ -394,6 +394,7 @@ void Dialog::paint(HDC dc) {
     for (const Card& c : cards_) {
         if (c.hidden || (c.page >= 0 && c.page != page_)) continue;
         if (c.owner) {
+            if (!(GetWindowLongPtrW(c.owner, GWL_STYLE) & WS_VISIBLE)) continue;   // ô nằm ở trang khác
             const bool focus = GetFocus() == c.owner && isClass(c.owner, L"EDIT");
             canvas.round(c.r, static_cast<float>(px(4)), t.control, focus ? t.accent : t.controlBorder, focus ? static_cast<float>(px(2)) : 1);
             continue;
