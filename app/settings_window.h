@@ -15,6 +15,7 @@ struct SettingsActions {
     std::function<void()> checkUpdate, installUpdate;
     std::function<void(bool)> pauseKeys;   // tạm nhả các phím tắt để bấm được phím mới
     std::function<void()> aiChanged;       // vừa lưu hãng, key hoặc model khác
+    std::function<std::wstring()> aiRecent; // một dòng về các lần soát gần đây, rỗng nếu chưa có
 };
 
 constexpr int kAiPage = 2;

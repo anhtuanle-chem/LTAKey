@@ -42,12 +42,14 @@ struct AiJob {
     // Chỉ đọc khi done
     vk::AiReply reply;
     bool skipped = false;               // đang ở ô mật khẩu nên không gửi gì
-    int ms = 0;                         // AI trả lời sau bao lâu
+    int ms = 0;                         // từ lúc bắt đầu tới lúc có câu trả lời
     std::vector<std::wstring> models;   // khi thử key
 };
 // Làm trong luồng riêng, xong thì gửi message tới window. Bỏ con trỏ là bỏ kết quả. nullptr: không bắt đầu được.
 std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone,
-                                       bool typing = false);   // typing: soát khi đang gõ, bỏ qua ô mật khẩu
+                                       bool typing = false, unsigned field = 0);   // typing: soát khi đang gõ, bỏ qua ô mật khẩu
+// field: số của ô đang gõ, đổi mỗi khi có thể đã sang ô khác. Cùng số thì khỏi hỏi lại ứng dụng xem có phải ô mật khẩu.
+void warmAiConnection(int provider);   // mở sẵn kết nối, không gửi chữ hay key nào
 std::shared_ptr<AiJob> startAiKeyTest(HWND window, UINT message, const AiConfig& c);   // lấy danh sách model rồi soát thử một câu mẫu
 std::wstring aiErrorText(const vk::AiReply& reply, int provider);
 std::wstring aiErrorShort(const vk::AiReply& reply, int provider);   // vài chữ, cho ô trạng thái

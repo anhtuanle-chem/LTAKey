@@ -648,7 +648,8 @@ private:
         EnableWindow(item(kAiForget), !ai_.key.empty());
         models_.assign(p.models.begin(), p.models.end());
         showModels(ai_.model);
-        aiStatus(T(p.noteVi, p.noteEn));
+        const std::wstring recent = ai_.key.empty() || !actions_.aiRecent ? L"" : actions_.aiRecent();
+        aiStatus(recent.empty() ? T(p.noteVi, p.noteEn) : recent);
     }
     void showModels(const std::wstring& chosen) {
         SendMessageW(item(kAiModel), CB_RESETCONTENT, 0, 0);

@@ -500,25 +500,40 @@ void testLiveCheck() {
     expect(sent == u"Câu hai đây. Mình đã dành được giải", "gui cau dang go va cau truoc");
     expect(l.passage(a).empty() && l.passage(a + u" ").empty(), "khong gui lai khi chua co gi moi");
     const std::vector<AiFix> fixes = {{u"Mình đã ", u"dành", u"giành", u""}};
-    l.answered(a + u"nhất", fixes);
+    const LiveCheck::Sent first = l.sent();
+    l.answered(a + u"nhất", first, fixes);
     Hint h = l.next(a + u"nhất");
     expect(h && h.right == u"giành" && a.compare(h.pos, 4, u"dành") == 0 && !l.next(a), "goi y dung cho du da go them");
-    l.answered(u"Câu khác hẳn rồi nhé", fixes);
+    l.answered(u"Câu khác hẳn rồi nhé", first, fixes);
     expect(!l.next(u"Câu khác hẳn rồi nhé"), "chu da doi thi bo");
-    l.answered(a, fixes);
+    l.answered(a, first, fixes);
     l.ignore(h);
-    l.answered(a, fixes);
+    l.answered(a, first, fixes);
     expect(!l.next(a), "da bo qua thi khong nhac lai");
     l.reset();
-    l.answered(a, fixes);
+    l.answered(a, first, fixes);
     expect(!l.next(a), "sang cho khac thi bo cau tra loi cu");
     expect(!hintFits(a, {a.find(u"dành") + 1, u"ành", u"x"}) && !hintFits(u"dành " + std::u16string(300, u'a'), {0, u"dành", u"x"}), "tron tu va khong qua xa");
     LiveCheck two;
     const std::u16string b = u"tôi xử dụng nghành này ";
     two.passage(b);
-    two.answered(b, {{u"tôi ", u"xử dụng", u"sử dụng", u""}, {u"xử dụng ", u"nghành", u"ngành", u""}, {u"nghành ", u"này", u"dòng\nmới", u""}});
+    two.answered(b, two.sent(), {{u"tôi ", u"xử dụng", u"sử dụng", u""}, {u"xử dụng ", u"nghành", u"ngành", u""}, {u"nghành ", u"này", u"dòng\nmới", u""}});
     expect(two.next(b).right == u"ngành" && two.next(b).right == u"sử dụng" && !two.next(b), "gan con tro truoc, bo goi y co xuong dong");
     expect(l.passage(std::u16string(400, u'a') + u" một hai ba ế").size() < 300, "cat doan dai o dau tu");
+    // Hai câu hỏi chạy cùng lúc, câu sau về trước, và giữa chừng đã sửa một chỗ phía trước
+    LiveCheck both;
+    const std::u16string c1 = u"tôi xử dụng máy này để dành chiến ", c2 = c1 + u"thắng nghành ", now = u"tôi cứ sử dụng máy này để dành chiến thắng nghành ";
+    both.passage(c1);
+    const LiveCheck::Sent s1 = both.sent();
+    both.passage(c2);
+    const LiveCheck::Sent s2 = both.sent();
+    both.answered(now, s2, {{u"thắng ", u"nghành", u"ngành", u""}});
+    both.answered(now, s1, {{u"tôi ", u"xử dụng", u"sử dụng", u""}, {u"để ", u"dành", u"giành", u""}});
+    Hint last = both.next(now), then = both.next(now);
+    expect(last.right == u"ngành" && then.right == u"giành" && !now.compare(then.pos, 4, u"dành") && !both.next(now), "hai cau tra loi chong nhau");
+    both.passage(u"mình đã dành được giải");
+    both.answered(u"mình đã dành thời gian", both.sent(), {{u"đã ", u"dành", u"giành", u""}});
+    expect(!both.next(u"mình đã dành thời gian"), "chu ngay sau da doi thi bo");
 
     // Composer::fix: lần sửa gửi đi phải biến đúng chữ cũ thành chữ mới, và gõ tiếp vẫn bình thường
     for (const Charset charset : {Charset::Unicode, Charset::VniWindows, Charset::Tcvn3}) {

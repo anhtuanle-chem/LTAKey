@@ -5,6 +5,7 @@
 #include <uiautomation.h>
 
 #include <iterator>
+#include <mutex>
 #include <vector>
 
 #include "http.h"
@@ -105,12 +106,11 @@ struct Request {
     AiConfig config;
     std::string body, plainBody;   // plainBody: gửi lại khi máy chủ không nhận body, vd. không có model nhanh hay mẫu trả lời
     bool typing = false, test = false;   // test: thử key, body là câu mẫu
+    unsigned field = 0;
 };
 
 // Con trỏ đang ở ô mật khẩu, hoặc không hỏi được ứng dụng: khi đó không gửi gì
-bool secretField() {
-    GUITHREADINFO gui{sizeof(gui)};
-    if (!GetGUIThreadInfo(0, &gui)) return true;
+bool secretField(const GUITHREADINFO& gui) {
     wchar_t cls[32] = L"";
     if (gui.hwndFocus) GetClassNameW(gui.hwndFocus, cls, static_cast<int>(std::size(cls)));
     if (!lstrcmpiW(cls, L"Edit") && (GetWindowLongPtrW(gui.hwndFocus, GWL_STYLE) & ES_PASSWORD)) return true;
@@ -127,8 +127,27 @@ bool secretField() {
     return secret != FALSE;
 }
 
+// Mỗi lần hỏi là ứng dụng đang gõ phải dừng tay trả lời, ứng dụng nặng thì khựng cả cửa sổ. Nên mỗi ô chỉ hỏi một lần,
+// và hỏi lại sau nửa phút phòng khi trang tự chuyển ô.
+bool mayRead(unsigned field) {
+    static std::mutex lock;
+    static HWND knownWindow;
+    static unsigned knownField;
+    static ULONGLONG knownAt;
+    GUITHREADINFO gui{sizeof(gui)};
+    if (!GetGUIThreadInfo(0, &gui)) return false;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (field && field == knownField && gui.hwndFocus == knownWindow && GetTickCount64() - knownAt < 30000) return true;
+    if (secretField(gui)) return false;
+    knownWindow = gui.hwndFocus;
+    knownField = field;
+    knownAt = GetTickCount64();
+    return true;
+}
+
 void work(const Request& r) {
-    if (r.typing && !r.test && secretField()) {
+    const ULONGLONG started = GetTickCount64();
+    if (r.typing && !r.test && !mayRead(r.field)) {
         r.job->skipped = true;
         return;
     }
@@ -153,12 +172,12 @@ void work(const Request& r) {
     if (!r.test || r.job->reply.status == vk::AiStatus::Ok) {
         static std::atomic<int> refused{-1};   // hãng này không nhận body, lần sau gửi luôn plainBody
         const bool plainFirst = r.typing && !r.plainBody.empty() && refused == r.config.provider;
-        const ULONGLONG began = GetTickCount64();
+        const ULONGLONG began = r.test ? GetTickCount64() : started;
         if (claude && vk::aiUsesFallback(narrow(r.config.model))) headers += L"anthropic-beta: server-side-fallback-2026-07-01\r\n";
         const std::wstring path = base + (claude ? L"/messages" : L"/chat/completions");
-        HttpReply http = https(L"POST", p.host, path, headers, plainFirst ? r.plainBody : r.body, false, r.typing ? 15 : 300);
+        HttpReply http = https(L"POST", p.host, path, headers, plainFirst ? r.plainBody : r.body, false, r.typing && !r.test ? 8 : r.test ? 15 : 300);
         if (!plainFirst && !r.plainBody.empty() && vk::aiFormatRejected(static_cast<int>(http.status), http.body)) {
-            http = https(L"POST", p.host, path, headers, r.plainBody, false, r.typing ? 15 : 300);
+            http = https(L"POST", p.host, path, headers, r.plainBody, false, r.typing && !r.test ? 8 : r.test ? 15 : 300);
             if (r.typing && http.status == 200) refused = r.config.provider;
         }
         r.job->ms = static_cast<int>(GetTickCount64() - began);
@@ -175,9 +194,9 @@ DWORD WINAPI worker(void* p) {
     return 0;
 }
 
-std::shared_ptr<AiJob> start(HWND window, UINT message, const AiConfig& c, std::string body, std::string plainBody, bool typing, bool test = false) {
+std::shared_ptr<AiJob> start(HWND window, UINT message, const AiConfig& c, std::string body, std::string plainBody, bool typing, bool test, unsigned field) {
     auto job = std::make_shared<AiJob>();
-    auto r = std::make_unique<Request>(Request{job, window, message, c, std::move(body), std::move(plainBody), typing, test});
+    auto r = std::make_unique<Request>(Request{job, window, message, c, std::move(body), std::move(plainBody), typing, test, field});
     HANDLE thread = CreateThread(nullptr, 0, worker, r.get(), 0, nullptr);
     if (!thread) return nullptr;
     r.release();
@@ -253,24 +272,32 @@ bool saveAiConfig(const AiConfig& c) {
 }
 
 namespace {
-std::shared_ptr<AiJob> ask(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing, bool test) {
+std::shared_ptr<AiJob> ask(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing, bool test, unsigned field) {
     const bool english = *T(L"v", L"e") == L'e';
     const AiProvider& p = aiProviders()[c.provider];
     const std::string chosen = narrow(c.model), model = typing && p.quick ? narrow(p.quick) : chosen;
     // Gemini nghĩ khá lâu ở mức mặc định. Model nhanh thì vốn đã nghĩ ít, không cần nhắc
     const bool lowEffort = typing ? p.effort : p.quick != nullptr;
     return start(window, message, c, vk::aiRequest(p.api, text, model, modernTone, english, typing, lowEffort, c.grammar),
-                 p.api == vk::AiApi::Claude ? std::string() : vk::aiRequest(vk::AiApi::ChatPlain, text, chosen, modernTone, english, typing, false, c.grammar), typing, test);
+                 p.api == vk::AiApi::Claude ? std::string() : vk::aiRequest(vk::AiApi::ChatPlain, text, chosen, modernTone, english, typing, false, c.grammar), typing, test, field);
 }
 }  // namespace
 
-std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing) {
-    return ask(window, message, c, text, modernTone, typing, false);
+std::shared_ptr<AiJob> startAiSpelling(HWND window, UINT message, const AiConfig& c, const std::u16string& text, bool modernTone, bool typing, unsigned field) {
+    return ask(window, message, c, text, modernTone, typing, false, field);
+}
+
+void warmAiConnection(int provider) {
+    HANDLE thread = CreateThread(nullptr, 0, [](void* p) -> DWORD {
+        https(L"HEAD", aiProviders()[reinterpret_cast<INT_PTR>(p)].host, L"/", {}, {}, false, 5);
+        return 0;
+    }, reinterpret_cast<void*>(static_cast<INT_PTR>(provider)), 0, nullptr);
+    if (thread) CloseHandle(thread);
 }
 
 // Câu mẫu có đúng một chỗ sai, gửi y như lúc soát khi đang gõ, để biết cả đường đi có chạy không
 std::shared_ptr<AiJob> startAiKeyTest(HWND window, UINT message, const AiConfig& c) {
-    return ask(window, message, c, u"Đội bóng đã dành chiến thắng trong trận đấu tối qua.", false, true, true);
+    return ask(window, message, c, u"Đội bóng đã dành chiến thắng trong trận đấu tối qua.", false, true, true, 0);
 }
 
 std::wstring aiErrorShort(const vk::AiReply& r, int provider) {

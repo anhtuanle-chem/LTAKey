@@ -41,22 +41,33 @@ std::u16string LiveCheck::passage(const std::u16string& recent, bool paused) {
         while (!text.empty() && wordChar(text.back())) text.pop_back();
     while (!text.empty() && text.back() == u' ') text.pop_back();
     const bool accents = std::any_of(text.begin(), text.end(), [](char16_t c) { return c >= 0x80 && isVietnameseLetter(c); });
-    if (!accents || countWords(text) < kFewestWords || text == sent_) return {};
-    sent_ = text;
-    context_ = recent;
-    start_ = start;
+    if (!accents || countWords(text) < kFewestWords || text == sent_.text) return {};
+    sent_ = {text, recent, start, place_};
     return text;
 }
 
-void LiveCheck::answered(const std::u16string& recent, const std::vector<AiFix>& fixes) {
-    waiting_.clear();
-    // Phần đã gửi phải còn nguyên, người dùng chỉ gõ thêm phía sau
-    if (sent_.empty() || recent.compare(0, start_ + sent_.size(), context_, 0, start_ + sent_.size()) != 0) return;
-    for (const FoundFix& f : locateFixes(sent_, fixes)) {
-        const Hint h{start_ + f.pos, fixes[f.fix].wrong, fixes[f.fix].right};
+// Chỗ sai giờ nằm đâu. Phía trước nó có thể đã được sửa (nhận gợi ý khác), nhưng chữ sát hai bên phải còn nguyên.
+static size_t whereNow(const std::u16string& recent, const LiveCheck::Sent& sent, size_t pos, size_t length) {
+    constexpr size_t kBefore = 15, kAfter = 8;
+    const std::u16string after = sent.text.substr(pos + length, kAfter);
+    auto same = [&](size_t p) { return p + length + after.size() <= recent.size() && !recent.compare(p + length, after.size(), after); };
+    const size_t was = sent.start + pos;
+    if (!recent.compare(0, was + length, sent.context, 0, was + length) && same(was)) return was;
+    const size_t from = pos > kBefore ? pos - kBefore : 0;
+    if (from == pos) return std::u16string::npos;
+    const size_t p = recent.rfind(sent.text.substr(from, pos + length - from));
+    return p != std::u16string::npos && same(p + pos - from) ? p + pos - from : std::u16string::npos;
+}
+
+void LiveCheck::answered(const std::u16string& recent, const Sent& sent, const std::vector<AiFix>& fixes) {
+    if (sent.text.empty() || sent.place != place_) return;
+    for (const FoundFix& f : locateFixes(sent.text, fixes)) {
+        const Hint h{whereNow(recent, sent, f.pos, fixes[f.fix].wrong.size()), fixes[f.fix].wrong, fixes[f.fix].right};
         // Câu trả lời của AI là chữ lạ: chỉ nhận một cụm ngắn, không có xuống dòng
-        const bool sane = h.right.size() <= h.wrong.size() + 20 && std::none_of(h.right.begin(), h.right.end(), [](char16_t c) { return c < u' '; });
-        if (sane && !ignores(h.wrong)) waiting_.push_back(h);
+        const bool sane = h.pos != std::u16string::npos && h.right.size() <= h.wrong.size() + 20 && std::none_of(h.right.begin(), h.right.end(), [](char16_t c) { return c < u' '; });
+        if (!sane || ignores(h.wrong)) continue;
+        waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [&](const Hint& w) { return w.pos < h.pos + h.wrong.size() && h.pos < w.pos + w.wrong.size(); }), waiting_.end());
+        waiting_.insert(std::find_if(waiting_.begin(), waiting_.end(), [&](const Hint& w) { return w.pos > h.pos; }), h);
     }
 }
 
@@ -64,7 +75,7 @@ Hint LiveCheck::next(const std::u16string& recent) {
     while (!waiting_.empty()) {
         const Hint h = waiting_.back();   // gần con trỏ nhất trước: sửa xong thì các chỗ phía trước không bị xê dịch
         waiting_.pop_back();
-        if (hintFits(recent, h)) return h;
+        if (hintFits(recent, h) && !ignores(h.wrong)) return h;
     }
     return {};
 }
@@ -78,8 +89,8 @@ void LiveCheck::ignore(const Hint& h) {
 bool LiveCheck::ignores(const std::u16string& wrong) const { return std::find(ignored_.begin(), ignored_.end(), wrong) != ignored_.end(); }
 
 void LiveCheck::reset() {
-    sent_.clear();
-    context_.clear();
+    ++place_;
+    sent_ = {};
     waiting_.clear();
 }
 

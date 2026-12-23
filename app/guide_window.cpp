@@ -312,10 +312,11 @@ SOÁT MỘT ĐOẠN VĂN
 Mở Trợ lý AI > Soát một đoạn văn, dán văn bản rồi bấm "Kiểm tra bằng AI". Mỗi lần gửi được khoảng 20.000 ký tự. AI có thể sai hoặc bỏ sót, nên hãy đọc lại từng gợi ý.
 
 SOÁT NGAY KHI ĐANG GÕ
-Bật "AI soát lỗi khi đang gõ" (mặc định tắt), hoặc bấm Ctrl+Alt+A ở bất kỳ đâu để bật và tắt nhanh. Câu đang gõ được gửi tới AI ngay trong lúc gõ: cứ khoảng 5 chữ, khi hết câu, hoặc khi ngừng tay nửa giây. Bạn cứ gõ tiếp, gợi ý vẫn đúng chỗ.
+Bật "AI soát lỗi khi đang gõ" (mặc định tắt), hoặc bấm Ctrl+Alt+A ở bất kỳ đâu để bật và tắt nhanh. Câu đang gõ được gửi tới AI ngay trong lúc gõ: cứ khoảng 4 chữ, khi hết câu, hoặc ngay khi bạn ngừng tay. Bạn cứ gõ tiếp, gợi ý vẫn đúng chỗ.
 - Có lỗi thì hiện ô gợi ý: bấm Ctrl+dấu cách hoặc bấm vào ô để sửa, gõ tiếp để bỏ qua.
 - Nếu bạn đã gửi tin trước khi AI trả lời thì ô chỉ cho biết lỗi, không sửa được nữa.
 - Khi ngừng gõ, ô nhỏ cho biết AI đang soát, không thấy lỗi, hay vì sao không soát được.
+- Mục Trợ lý AI cho biết các lần soát gần đây mất bao lâu. Nếu chậm, hãy thử hãng khác, ví dụ Groq.
 - "Tìm lỗi": chỉ chính tả, hoặc thêm cả ngữ pháp.
 - Với Gemini, phần này luôn dùng model gemini-3.5-flash-lite vì trả lời nhanh nhất.
 Mỗi lần gửi tính vào lượt dùng của key, tối đa 14 lần mỗi phút. OpenRouter ít lượt nên chỉ gửi khi bạn ngừng tay.
@@ -351,10 +352,11 @@ CHECK A TEXT
 Open AI assistant > Check a text, paste the text and click "Check with AI". About 20,000 characters can be sent at a time. The AI can be wrong or miss mistakes, so review each suggestion.
 
 CHECK AS YOU TYPE
-Turn on "AI checks as you type" (off by default), or press Ctrl+Alt+A anywhere to switch it on and off. The sentence goes to the AI while you type: about every 5 words, at the end of a sentence, or when you pause for half a second. Keep typing; the suggestion still lands in the right place.
+Turn on "AI checks as you type" (off by default), or press Ctrl+Alt+A anywhere to switch it on and off. The sentence goes to the AI while you type: about every 4 words, at the end of a sentence, or as soon as you pause. Keep typing; the suggestion still lands in the right place.
 - If there is a mistake, a hint appears: press Ctrl+Space or click it to fix the word, or keep typing to ignore it.
 - If you already sent the message, the box only tells you about the mistake.
 - When you pause, a small box says whether the AI is checking, found nothing, or why it could not check.
+- The AI assistant page shows how long recent checks took. If they are slow, try another provider, such as Groq.
 - "Look for": spelling only, or grammar too.
 - With Gemini this always uses gemini-3.5-flash-lite, the fastest model.
 Each check counts toward your key's usage, at most 14 a minute. OpenRouter allows few requests, so it is asked only when you pause.

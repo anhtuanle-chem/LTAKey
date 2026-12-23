@@ -4,6 +4,8 @@
 
 #include <shellapi.h>
 
+#include <utility>
+
 namespace {
 HWND g_popup;
 HWND g_clickOwner;
@@ -32,6 +34,8 @@ void Tray::add(HWND owner, UINT message) {
 }
 
 void Tray::remove() {
+    const std::lock_guard<std::mutex> shell(shell_);
+    closed_ = true;
     NOTIFYICONDATAW d{sizeof(d)};
     d.hWnd = owner_;
     d.uID = 1;
@@ -42,29 +46,67 @@ void Tray::remove() {
 }
 
 void Tray::update(bool vietnamese, COLORREF letter, COLORREF outline, const std::wstring& tip) {
-    HICON icon = makeLetterIcon(vietnamese ? L'V' : L'E', letter, outline, GetSystemMetricsForDpi(SM_CXSMICON, taskbarDpi()));
-    NOTIFYICONDATAW d{sizeof(d)};
-    d.hWnd = owner_;
-    d.uID = 1;
-    d.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
-    d.uCallbackMessage = message_;
-    d.hIcon = icon;
-    wcsncpy_s(d.szTip, tip.c_str(), _TRUNCATE);
-    // NIM_MODIFY thất bại khi Explorer vừa khởi động lại, khi đó thêm mới
-    if (!added_ || !Shell_NotifyIconW(NIM_MODIFY, &d)) added_ = Shell_NotifyIconW(NIM_ADD, &d) != FALSE;
-    if (icon_) DestroyIcon(icon_);
-    icon_ = icon;
+    const int size = GetSystemMetricsForDpi(SM_CXSMICON, taskbarDpi());
+    const std::wstring state = std::to_wstring(vietnamese) + L" " + std::to_wstring(letter) + L" " + std::to_wstring(outline) + L" " + std::to_wstring(size) + L" " + tip;
+    if (state == shown_) return;
+    shown_ = state;
+    const HICON icon = makeLetterIcon(vietnamese ? L'V' : L'E', letter, outline, size);
+    {
+        const std::lock_guard<std::mutex> guard(next_);
+        if (nextIcon_) DestroyIcon(nextIcon_);   // chưa kịp hiện thì bỏ, chỉ cần trạng thái mới nhất
+        nextIcon_ = icon;
+        nextTip_ = tip;
+    }
+    queue();
 }
 
 void Tray::notify(const std::wstring& text) {
+    {
+        const std::lock_guard<std::mutex> guard(next_);
+        nextText_ = text;
+    }
+    queue();
+}
+
+void Tray::queue() {
+    if (!TrySubmitThreadpoolCallback(run, this, nullptr)) run(nullptr, this);
+}
+
+void CALLBACK Tray::run(PTP_CALLBACK_INSTANCE, void* self) {
+    Tray& t = *static_cast<Tray*>(self);
+    const std::lock_guard<std::mutex> shell(t.shell_);
+    HICON icon;
+    std::wstring tip, text;
+    {
+        const std::lock_guard<std::mutex> guard(t.next_);
+        icon = std::exchange(t.nextIcon_, nullptr);
+        tip = t.nextTip_;
+        text.swap(t.nextText_);
+    }
+    if (t.closed_) {
+        if (icon) DestroyIcon(icon);
+        return;
+    }
     NOTIFYICONDATAW d{sizeof(d)};
-    d.hWnd = owner_;
+    d.hWnd = t.owner_;
     d.uID = 1;
-    d.uFlags = NIF_INFO;
-    d.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
-    wcscpy_s(d.szInfoTitle, L"LTAKey");
-    wcsncpy_s(d.szInfo, text.c_str(), _TRUNCATE);
-    Shell_NotifyIconW(NIM_MODIFY, &d);
+    if (icon) {
+        d.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+        d.uCallbackMessage = t.message_;
+        d.hIcon = icon;
+        wcsncpy_s(d.szTip, tip.c_str(), _TRUNCATE);
+        // NIM_MODIFY thất bại khi Explorer vừa khởi động lại, khi đó thêm mới
+        if (!t.added_ || !Shell_NotifyIconW(NIM_MODIFY, &d)) t.added_ = Shell_NotifyIconW(NIM_ADD, &d) != FALSE;
+        if (t.icon_) DestroyIcon(t.icon_);
+        t.icon_ = icon;
+    }
+    if (!text.empty()) {
+        d.uFlags = NIF_INFO;
+        d.dwInfoFlags = NIIF_NONE | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
+        wcscpy_s(d.szInfoTitle, L"LTAKey");
+        wcsncpy_s(d.szInfo, text.c_str(), _TRUNCATE);
+        Shell_NotifyIconW(NIM_MODIFY, &d);
+    }
 }
 
 void showModePopup(HINSTANCE instance, bool vietnamese, COLORREF letter, COLORREF back, int position) {

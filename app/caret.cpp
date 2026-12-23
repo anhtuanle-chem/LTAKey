@@ -3,6 +3,9 @@
 #include <oleacc.h>
 #include <uiautomation.h>
 
+#include <algorithm>
+#include <iterator>
+
 namespace {
 
 // Con trỏ phải có chiều cao hợp lý và nằm trong cửa sổ đang gõ
@@ -77,6 +80,8 @@ bool automation(RECT& out) {
     return ok;
 }
 
+constexpr ULONGLONG kPatience = 100;   // ms
+
 struct Request { std::shared_ptr<CaretJob> job; HWND window; UINT message; };
 
 DWORD WINAPI worker(void* p) {
@@ -84,12 +89,20 @@ DWORD WINAPI worker(void* p) {
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     GUITHREADINFO gui{sizeof(gui)};
     const HWND front = GetForegroundWindow();
+    static std::atomic<DWORD> slow[8];   // ứng dụng trả lời chậm: hỏi là nó khựng, nên thôi hỏi, ô nhắc nằm ở góc
+    static std::atomic<unsigned> count{0};
+    DWORD pid = 0;
+    GetWindowThreadProcessId(front, &pid);
+    const bool leaveAlone = std::any_of(std::begin(slow), std::end(slow), [&](const std::atomic<DWORD>& p) { return p == pid; });
     if (front && GetGUIThreadInfo(0, &gui)) {
         CaretJob& job = *r->job;
         job.found = classic(gui, job.rect) && sane(job.rect, front);
-        if (!job.found && SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
-            job.found = (accessible(gui.hwndFocus, job.rect) && sane(job.rect, front)) || (automation(job.rect) && sane(job.rect, front));
+        if (!job.found && !leaveAlone && SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+            const ULONGLONG began = GetTickCount64();
+            job.found = accessible(gui.hwndFocus, job.rect) && sane(job.rect, front);
+            if (!job.found && GetTickCount64() - began <= kPatience) job.found = automation(job.rect) && sane(job.rect, front);
             CoUninitialize();
+            if (GetTickCount64() - began > kPatience) slow[count++ % std::size(slow)] = pid;
         }
     }
     r->job->done = true;
